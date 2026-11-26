@@ -6,7 +6,7 @@ import com.wx.community.service.HtmlSanitizer;
 import com.wx.community.service.PlatformService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 
 class AdminControllerManagementPaginationTest {
  @Test void paginatesActivitiesWithSelectedStatuses(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForObject(anyString(),any(Object[].class),eq(Integer.class))).thenReturn(31);
   when(db.queryForList(anyString(),any(Object[].class))).thenReturn(List.of(Map.of("id",11L)));
 
@@ -28,12 +28,12 @@ class AdminControllerManagementPaginationTest {
 
   assertPage(result,31,2,10);
   ArgumentCaptor<Object[]> args=ArgumentCaptor.forClass(Object[].class);
-  verify(db).queryForList(contains("limit ? offset ?"),args.capture());
+  verify(db).queryForList(contains("limit #{} offset #{}"),args.capture());
   assertArrayEquals(new Object[]{"DRAFT","PUBLISHED",10,10},args.getValue());
  }
 
  @Test void paginatesQuestionnaires(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForObject(anyString(),eq(Integer.class))).thenReturn(26);
   when(db.queryForList(anyString(),any(Object[].class))).thenReturn(List.of(Map.of("id",21L)));
 
@@ -41,12 +41,12 @@ class AdminControllerManagementPaginationTest {
 
   assertPage(result,26,2,20);
   ArgumentCaptor<Object[]> args=ArgumentCaptor.forClass(Object[].class);
-  verify(db).queryForList(contains("limit ? offset ?"),args.capture());
+  verify(db).queryForList(contains("limit #{} offset #{}"),args.capture());
   assertArrayEquals(new Object[]{20,20},args.getValue());
  }
 
  @Test void paginatesProductsWithNameFilter(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   PlatformService service=mock(PlatformService.class);
   when(db.queryForObject(anyString(),any(Object[].class),eq(Integer.class))).thenReturn(12);
   when(db.queryForList(anyString(),any(Object[].class))).thenReturn(List.of(Map.of("id",6L)));
@@ -58,7 +58,10 @@ class AdminControllerManagementPaginationTest {
   ArgumentCaptor<String> sql=ArgumentCaptor.forClass(String.class);
   ArgumentCaptor<Object[]> args=ArgumentCaptor.forClass(Object[].class);
   verify(db).queryForList(sql.capture(),args.capture());
-  assertTrue(sql.getValue().contains("p.name like ?"));
+  assertTrue(sql.getValue().contains("p.name like #{}"));
+  assertTrue(sql.getValue().contains("select p.id,p.name,p.product_type"));
+  assertTrue(sql.getValue().contains("end stock"));
+  assertTrue(!sql.getValue().contains("select p.*"));
   assertArrayEquals(new Object[]{"%咖啡%",10,10},args.getValue());
  }
 
@@ -69,7 +72,7 @@ class AdminControllerManagementPaginationTest {
   assertEquals(1,((List<?>)result.get("items")).size());
  }
 
- private AdminController controller(JdbcTemplate db,PlatformService service){
+ private AdminController controller(MybatisDatabase db,PlatformService service){
   return new AdminController(db,service,mock(TokenService.class),mock(PasswordEncoder.class),new ObjectMapper(),new HtmlSanitizer());
  }
 }

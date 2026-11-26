@@ -43,7 +43,7 @@
   <view class="tasks">
     <view class="tasks-title">参加活动赚积分</view>
     <view class="task-body">
-      <navigator url="/pages/questionnaire/questionnaire" class="task">
+      <navigator url="/pages/questionnaire/questionnaire?source=checkin" class="task">
         <image src="/assets/ux/checkin-survey.jpg"/>
         <view>
           <text class="strong">填写调查问卷</text>

@@ -1,6 +1,7 @@
 import { readonly, ref } from 'vue'
 import { ElLoading } from 'element-plus'
 import { getAdminStorage } from './adminStorage'
+import { resolveApiBase } from './apiPath'
 
 const uploading = ref(false)
 export const imageUploading = readonly(uploading)
@@ -28,7 +29,7 @@ export async function uploadAdminImage(file: File, purpose = 'standard') {
     const form = new FormData()
     form.append('file', file)
     form.append('purpose', purpose)
-    const apiBase = import.meta.env.VITE_API_BASE || '/api'
+    const apiBase = resolveApiBase()
     const response = await fetch(`${apiBase}/admin/uploads`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${getAdminStorage('adminToken') || ''}` },

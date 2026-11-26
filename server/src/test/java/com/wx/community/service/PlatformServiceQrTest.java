@@ -3,8 +3,7 @@ package com.wx.community.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wx.community.api.BusinessException;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.ResultSetExtractor;
+import com.wx.community.data.MybatisDatabase;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -17,7 +16,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class PlatformServiceQrTest {
- private PlatformService service(){return new PlatformService(mock(JdbcTemplate.class),new ObjectMapper(),"a-qr-secret-that-is-long-enough-for-tests");}
+ private PlatformService service(){return new PlatformService(mock(MybatisDatabase.class),new ObjectMapper(),"a-qr-secret-that-is-long-enough-for-tests");}
 
  @Test void malformedQrIsRejectedBeforeDatabaseAccess(){
   BusinessException error=assertThrows(BusinessException.class,()->service().verifyActivity(1L,"not-a-token","QR"));
@@ -49,7 +48,7 @@ class PlatformServiceQrTest {
  }
 
  @Test void qrOnlyActivityRejectsLocationCheckIn(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForMap(anyString(),any(Object[].class))).thenReturn(activity("QR",200));
   BusinessException error=assertThrows(BusinessException.class,()->service(db).locationCheckIn(1L,9L,29.817,121.55,10,null));
   assertEquals("CHECKIN_METHOD_NOT_ALLOWED",error.code);
@@ -57,7 +56,7 @@ class PlatformServiceQrTest {
  }
 
  @Test void locationOutsideConfiguredRadiusIsRejected(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForMap(anyString(),any(Object[].class))).thenReturn(activity("BOTH",100));
   PlatformService service=service(db);
   BusinessException error=assertThrows(BusinessException.class,()->service.locationCheckIn(1L,9L,29.818,121.55,10,service.qrToken(9L)));
@@ -66,7 +65,7 @@ class PlatformServiceQrTest {
  }
 
  @Test void locationAtRadiusIsAcceptedAndRepeatCheckInIsIdempotent(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   double latitude=29.818;
   double radius=PlatformService.distanceMeters(latitude,121.55,29.817,121.55);
   Map<String,Object> activity=activity("BOTH",radius);
@@ -82,7 +81,7 @@ class PlatformServiceQrTest {
  }
 
  @Test void locationCheckInOutsideActivityTimeIsRejected(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   Map<String,Object> activity=activity("BOTH",200);
   activity.put("start_time",Timestamp.valueOf(LocalDateTime.now().plusDays(1)));
   when(db.queryForMap(anyString(),any(Object[].class))).thenReturn(activity);
@@ -93,7 +92,7 @@ class PlatformServiceQrTest {
  }
 
  @Test void combinedCheckInIsAllowedFromMidnightOnActivityDate(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   Map<String,Object> activity=activity("BOTH",200);
   activity.put("participation_status","REGISTERED");
   activity.put("start_time",Timestamp.valueOf(LocalDateTime.now().withHour(23).withMinute(59).withSecond(0)));
@@ -104,7 +103,7 @@ class PlatformServiceQrTest {
  }
 
  @Test void repeatedQrCheckInReturnsExistingParticipationWithoutAwardingAgain(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
  Map<String,Object> activity=activity("QR",200);
   activity.put("participation_status","CHECKED_IN");
   Map<String,Object> checkedIn=Map.of("status","CHECKED_IN","checkin_method","QR");
@@ -118,8 +117,24 @@ class PlatformServiceQrTest {
   verify(db,never()).queryForObject(startsWith("select count(*) from point_logs"),eq(Integer.class),any());
  }
 
+ @Test void qrCheckInWithoutRegistrationReturnsClearBusinessError(){
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  Map<String,Object> activity=activity("QR",200);
+  when(db.queryForMap(anyString(),any(Object[].class)))
+      .thenReturn(activity)
+      .thenThrow(new org.springframework.dao.EmptyResultDataAccessException(1));
+  when(db.update(startsWith("update activity_participations"),any(Object[].class))).thenReturn(0);
+  PlatformService service=service(db);
+
+  BusinessException error=assertThrows(BusinessException.class,()->service.verifyActivity(1L,service.qrToken(9L),"QR"));
+
+  assertEquals("NOT_REGISTERED",error.code);
+  assertEquals("请先报名活动",error.getMessage());
+  verify(db,never()).update(startsWith("update users set points"),any(Object[].class));
+ }
+
  @Test void qrAndLocationCannotBothAwardTheSameActivity(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   Map<String,Object> activity=activity("BOTH",200);
   activity.put("participation_status","CHECKED_IN");
   Map<String,Object> checkedIn=Map.of("status","CHECKED_IN","checkin_method","QR");
@@ -134,7 +149,7 @@ class PlatformServiceQrTest {
  }
 
  @Test void qrScanForCombinedActivityRequiresLocation(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   Map<String,Object> activity=activity("BOTH",200);
   activity.put("participation_status","REGISTERED");
   when(db.queryForMap(anyString(),any(Object[].class))).thenReturn(activity);
@@ -145,7 +160,7 @@ class PlatformServiceQrTest {
  }
 
  @Test void registrationAcceptsLocalDateTimeValuesReturnedByMysql(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   Map<String,Object> activity=activity("QR",200);
   activity.put("status","PUBLISHED");
   activity.put("signup_start",LocalDateTime.now().minusHours(1));
@@ -158,7 +173,7 @@ class PlatformServiceQrTest {
  }
 
  @Test void repeatedRegistrationReturnsCurrentParticipationWithoutAnotherInsert(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
  Map<String,Object> activity=activity("QR",200);
  activity.put("participation_status","REGISTERED");
   Map<String,Object> profile=completeProfile();
@@ -168,8 +183,8 @@ class PlatformServiceQrTest {
  }
 
  @Test void dashboardTrendUsesExpectedBucketCounts(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
-  doReturn(Map.of()).when(db).query(anyString(),any(Object[].class),any(ResultSetExtractor.class));
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  when(db.queryForList(anyString(),any(Object[].class))).thenReturn(List.of());
   PlatformService service=service(db);
   assertEquals(5,((java.util.List<?>)service.dashboardTrends("year").get("labels")).size());
   assertEquals(12,((java.util.List<?>)service.dashboardTrends("month").get("labels")).size());
@@ -177,13 +192,13 @@ class PlatformServiceQrTest {
  }
 
  @Test void activityListExcludesEventsThatHaveAlreadyEnded(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForList(anyString(),any(Object[].class))).thenReturn(List.of());
   assertTrue(service(db).activities(null).isEmpty());
   verify(db).queryForList(argThat(sql->sql.contains("a.end_time>=now()")),any(Object[].class));
  }
 
- private PlatformService service(JdbcTemplate db){return new PlatformService(db,new ObjectMapper(),"a-qr-secret-that-is-long-enough-for-tests");}
+ private PlatformService service(MybatisDatabase db){return new PlatformService(db,new ObjectMapper(),"a-qr-secret-that-is-long-enough-for-tests");}
  private Map<String,Object> completeProfile(){Map<String,Object> user=new LinkedHashMap<>();user.put("id",1L);user.put("real_name","张三");user.put("gender","男");user.put("birth_date",java.sql.Date.valueOf("1996-05-10"));user.put("grade_year",2014);user.put("graduation_school","宁波大学");user.put("major_direction","计算机");user.put("city","宁波");user.put("phone","13800000000");return user;}
  private Map<String,Object> activity(String mode,double radius){
   Map<String,Object> activity=new LinkedHashMap<>();

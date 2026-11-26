@@ -11,6 +11,8 @@ function normalizeBanners(banners) {
         ...banner,
         imageUrl: banner.image_url || banner.imageUrl,
         activityId: (_b = (_a = banner.activity_id) !== null && _a !== void 0 ? _a : banner.activityId) !== null && _b !== void 0 ? _b : '',
+        questionnaireId: banner.questionnaire_id || banner.questionnaireId || '',
+        linkType: banner.link_type || banner.linkType || (banner.activity_id ? 'ACTIVITY' : 'NONE'),
     }); });
 }
 function normalizeQuestionnaire(questionnaire) {
@@ -37,6 +39,7 @@ Page({
         questionnaire: null,
         loading: true,
         showSurvey: false,
+        dontShowSurveyAgain: false,
         userName: '',
     },
     onShow() {
@@ -89,16 +92,40 @@ Page({
         this.setData({ showAbout: false });
     },
     openBanner(e) {
+        const type = e.currentTarget.dataset.linkType;
         const activityId = e.currentTarget.dataset.activityId;
-        if (!activityId)
+        const questionnaireId = e.currentTarget.dataset.questionnaireId;
+        if (type === 'QUESTIONNAIRE' && questionnaireId)
+            return wx.navigateTo({ url: `/pages/questionnaire/questionnaire?id=${encodeURIComponent(questionnaireId)}` });
+        if (type === 'ACTIVITY' && activityId)
+            return wx.navigateTo({ url: `/pages/activity-detail/activity-detail?id=${encodeURIComponent(activityId)}` });
+    },
+    toggleSurveyDismiss() {
+        this.setData({ dontShowSurveyAgain: !this.data.dontShowSurveyAgain });
+    },
+    async saveSurveyDismissal(q) {
+        if (!this.data.dontShowSurveyAgain || !(q === null || q === void 0 ? void 0 : q.id))
+            return true;
+        try {
+            await (0, request_1.request)(`/mini/questionnaires/${q.id}/dismiss-popup`, { method: 'POST', silent: true });
+            return true;
+        }
+        catch (_error) {
+            wx.showToast({ title: '设置失败，请重试', icon: 'none' });
+            return false;
+        }
+    },
+    async closeSurvey() {
+        const q = this.data.questionnaire;
+        if (!(await this.saveSurveyDismissal(q)))
             return;
-        wx.navigateTo({ url: `/pages/activity-detail/activity-detail?id=${encodeURIComponent(activityId)}` });
+        this.setData({ showSurvey: false, dontShowSurveyAgain: false });
     },
-    closeSurvey() {
-        this.setData({ showSurvey: false });
-    },
-    goSurvey() {
-        wx.navigateTo({ url: '/pages/questionnaire/questionnaire' });
+    async goSurvey() {
+        const q = this.data.questionnaire;
+        if (!(await this.saveSurveyDismissal(q)))
+            return;
+        wx.navigateTo({ url: (q === null || q === void 0 ? void 0 : q.id) ? `/pages/questionnaire/questionnaire?id=${q.id}` : '/pages/questionnaire/questionnaire' });
     },
     noop() { },
     onShareAppMessage() { return { title: '鄞领π', path: '/pages/home/home' }; },

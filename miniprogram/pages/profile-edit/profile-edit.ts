@@ -152,7 +152,19 @@ Page({
     this.setData({ region, 'form.city': region[1] || '' })
   },
   birthDateChange(e: any) { ;(this as any).formDirty = true; this.setData({ 'form.birthDate': e.detail.value }) },
-  getPhoneNumber(e: any) { const code = e.detail?.code; if (!code) return wx.showToast({ title: '未获取到手机号', icon: 'none' }); bindPhone(code).then(() => request<any>('/mini/profile')).then((profile) => { this.setData({ form: toForm(profile), gradeIndex: gradeIndexFor(String(profile?.grade_year || '')), region: regionForCity(profile?.city || '') }); (this as any).formDirty = false; wx.showToast({ title: '手机号已获取', icon: 'success' }) }).catch(() => {}) },
+  getPhoneNumber(e: any) {
+    const code = e.detail?.code
+    if (!code) return wx.showToast({ title: '未获取到手机号', icon: 'none' })
+    return bindPhone(code)
+      .then((user: any) => {
+        const phone = String(user?.phone || '').trim()
+        if (!phone) throw new Error('未获取到手机号')
+        ;(this as any).formDirty = true
+        this.setData({ 'form.phone': phone })
+        wx.showToast({ title: '手机号已获取', icon: 'success' })
+      })
+      .catch((error: any) => wx.showToast({ title: error?.message || '手机号获取失败，请重试', icon: 'none' }))
+  },
   save() {
     if (this.data.saving) return
     const form = this.data.form

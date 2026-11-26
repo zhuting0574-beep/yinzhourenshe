@@ -8,7 +8,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
@@ -18,15 +18,15 @@ import java.util.Map;
 @RestController
 public class ActivityShareController {
  private final WechatActivityLinkService links;
- private final JdbcTemplate db;
+ private final MybatisDatabase db;
  private final LabeledQrImageRenderer qrImages;
- public ActivityShareController(WechatActivityLinkService links,JdbcTemplate db,LabeledQrImageRenderer qrImages){this.links=links;this.db=db;this.qrImages=qrImages;}
+ public ActivityShareController(WechatActivityLinkService links,MybatisDatabase db,LabeledQrImageRenderer qrImages){this.links=links;this.db=db;this.qrImages=qrImages;}
 
  @GetMapping("/api/admin/activities/{id}/share-link") public ApiResponse<?> shareLink(@PathVariable Long id){return ApiResponse.ok(Map.of("url",links.publicActivityUrl(id)));}
  @GetMapping(value="/api/admin/activities/{id}/share-qr.png",produces=MediaType.IMAGE_PNG_VALUE) public byte[] shareQr(@PathVariable Long id)throws Exception{
   return qrImages.render(links.publicActivityUrl(id),activityTitle(id)+" · 活动码");
  }
- private String activityTitle(Long id){try{String title=db.queryForObject("select title from activities where id=?",String.class,id);return title==null||title.isBlank()?"活动":title.trim();}catch(org.springframework.dao.EmptyResultDataAccessException e){throw new BusinessException("NOT_FOUND","活动不存在");}}
+ private String activityTitle(Long id){try{String title=db.queryForObject("select title from activities where id=#{}",String.class,id);return title==null||title.isBlank()?"活动":title.trim();}catch(org.springframework.dao.EmptyResultDataAccessException e){throw new BusinessException("NOT_FOUND","活动不存在");}}
  @GetMapping("/api/mini/activities/{id}/open") public ResponseEntity<?> open(@PathVariable Long id){
   try{return ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION,links.miniProgramUrl(id)).build();}
   catch(BusinessException e){

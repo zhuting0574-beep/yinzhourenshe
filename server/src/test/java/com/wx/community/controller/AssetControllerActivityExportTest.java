@@ -7,7 +7,7 @@ import com.wx.community.service.PlatformService;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 
 import java.io.ByteArrayInputStream;
 import java.nio.file.Path;
@@ -22,7 +22,7 @@ class AssetControllerActivityExportTest {
  @TempDir Path tempDir;
 
  @Test void participantExportIncludesCheckInColumnWithChineseValues()throws Exception{
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForMap(anyString(),eq(4L))).thenReturn(Map.of("title","测试活动"));
   when(db.queryForList(contains("case when p.status='CHECKED_IN'"),eq(4L))).thenReturn(List.of(
    Map.of("real_name","张三","checked_in","是"),

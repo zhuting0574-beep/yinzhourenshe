@@ -22,6 +22,18 @@
   font-size: 24rpx;
   line-height: 1.6;
 }
+.retry-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 68rpx;
+  margin-top: 20rpx;
+  padding: 0 32rpx;
+  border-radius: 12rpx;
+  background: #e65c98;
+  color: #fff;
+  font-size: 26rpx;
+}
 .reward {
   margin-top: 23rpx;
   color: #e05b97;
@@ -54,8 +66,7 @@
 .question-title text {
   color: #e65c98;
 }
-.question label {
-  display: block;
+.question .option-card {
   margin-top: 17rpx;
   padding: 20rpx;
   border: 1rpx solid #e1eaf0;
@@ -63,9 +74,45 @@
   color: #536f82;
   font-size: 24rpx;
 }
+.question .option-choice {
+  display: flex;
+  align-items: center;
+}
+.question .option-choice text {
+  flex: 1;
+  min-width: 0;
+}
 .question radio,
 .question checkbox {
   transform: scale(0.82);
+}
+.other-answer {
+  width: calc(100% - 56rpx);
+  height: 68rpx;
+  margin: 14rpx 0 0 56rpx;
+  padding: 0 16rpx;
+  box-sizing: border-box;
+  border: 1rpx solid #d9e4eb;
+  border-radius: 10rpx;
+  background: #f7fafc;
+  color: #304c5f;
+  font-size: 24rpx;
+}
+.question .option-selected text {
+  color: #bc3f79;
+  font-weight: 600;
+}
+.saved-answer {
+  height: auto;
+  margin-top: 14rpx;
+  padding: 16rpx;
+  border: 1rpx solid #d9e4eb;
+  border-radius: 10rpx;
+  background: #f7fafc;
+  color: #304c5f;
+  font-size: 24rpx;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 textarea {
   width: 100%;

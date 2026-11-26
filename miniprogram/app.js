@@ -4,6 +4,8 @@ const apiBase = envVersion === 'release'
   : 'https://www.yinlinpai.com/test-api/api'
 
 function questionnaireIdFromLaunch(options) {
+  const path = String(options?.path || '').replace(/^\/+/, '')
+  if (path !== 'pages/questionnaire/questionnaire') return ''
   const raw = String(options?.query?.id || options?.query?.scene || '').trim()
   if (!raw) return ''
   try { return decodeURIComponent(raw).replace(/^(?:id|questionnaire|q)=/i, '').trim() } catch { return raw.replace(/^(?:id|questionnaire|q)=/i, '').trim() }
@@ -24,7 +26,6 @@ App({
     }
   },
   onShow(options) {
-    const questionnaireId = questionnaireIdFromLaunch(options)
-    if (questionnaireId) this.globalData.pendingQuestionnaireId = questionnaireId
+    if (options?.path) this.globalData.pendingQuestionnaireId = questionnaireIdFromLaunch(options)
   },
 })

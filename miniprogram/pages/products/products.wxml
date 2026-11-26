@@ -17,9 +17,11 @@
       <view class="product-info">
         <view class="product-name">{{item.name}}</view>
         <view class="price">兑换积分：<text class="strong">{{item.points_cost}}积分</text></view>
-        <view class="stock">{{item.stock>0?'剩余 '+item.stock:(item.redeemed_stock>0?'已兑完':'暂无库存')}}</view>
+        <view class="stock">{{item.is_prelaunch?'即将开兑':(item.stock>0?'剩余 '+item.stock:(item.redeemed_stock>0?'已兑完':'暂无库存'))}}</view>
       </view>
     </view>
   </view>
+  <view wx:if="{{loadingMore && !loading}}" class="empty">加载中...</view>
+  <view wx:if="{{allLoaded && items.length}}" class="empty">已经展示所有商品</view>
   <navigator class="icp-footer icp-footer__link" url="/pages/icp/icp">浙ICP备2026084324号-1</navigator>
 </view>

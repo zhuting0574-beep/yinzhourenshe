@@ -153,8 +153,22 @@ Page({
         this.setData({ region, 'form.city': region[1] || '' });
     },
     birthDateChange(e) { ; this.formDirty = true; this.setData({ 'form.birthDate': e.detail.value }); },
-    getPhoneNumber(e) { var _a; const code = (_a = e.detail) === null || _a === void 0 ? void 0 : _a.code; if (!code)
-        return wx.showToast({ title: '未获取到手机号', icon: 'none' }); (0, request_1.bindPhone)(code).then(() => (0, request_1.request)('/mini/profile')).then((profile) => { this.setData({ form: toForm(profile), gradeIndex: gradeIndexFor(String((profile === null || profile === void 0 ? void 0 : profile.grade_year) || '')), region: regionForCity((profile === null || profile === void 0 ? void 0 : profile.city) || '') }); this.formDirty = false; wx.showToast({ title: '手机号已获取', icon: 'success' }); }).catch(() => { }); },
+    getPhoneNumber(e) {
+        var _a;
+        const code = (_a = e.detail) === null || _a === void 0 ? void 0 : _a.code;
+        if (!code)
+            return wx.showToast({ title: '未获取到手机号', icon: 'none' });
+        return (0, request_1.bindPhone)(code)
+            .then((user) => {
+            const phone = String((user === null || user === void 0 ? void 0 : user.phone) || '').trim();
+            if (!phone)
+                throw new Error('未获取到手机号');
+            this.formDirty = true;
+            this.setData({ 'form.phone': phone });
+            wx.showToast({ title: '手机号已获取', icon: 'success' });
+        })
+            .catch((error) => wx.showToast({ title: (error === null || error === void 0 ? void 0 : error.message) || '手机号获取失败，请重试', icon: 'none' }));
+    },
     save() {
         if (this.data.saving)
             return;

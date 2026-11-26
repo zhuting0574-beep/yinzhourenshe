@@ -1,9 +1,12 @@
 <view class="survey-page">
   <safe-area-top />
   <view class="mini-top">
+    <button class="mini-top__back" bindtap="back" aria-label="返回上一页"><view class="mini-top__back-icon"></view></button>
     <view class="mini-top__title">调查问卷</view>
   </view>
-  <view wx:if="{{!questionnaire}}" class="empty">本月暂无可填写问卷</view>
+  <view wx:if="{{loading}}" class="empty">正在加载问卷...</view>
+  <view wx:elif="{{loadError}}" class="empty"><text>问卷加载失败</text><button class="retry-button" bindtap="retryLoad">重试</button></view>
+  <view wx:elif="{{!questionnaire}}" class="empty">本月暂无可填写问卷</view>
   <block wx:else>
     <image wx:if="{{questionnaire.effectiveImageUrl}}" class="survey-cover" src="{{questionnaire.effectiveImageUrl}}" mode="widthFix" />
     <view class="survey-head">
@@ -12,7 +15,7 @@
       <view wx:if="{{questionnaire.description}}" class="intro">{{questionnaire.description}}</view>
       <view class="reward">完成奖励 <text class="strong">{{questionnaire.rewardPoints}}</text> 积分</view>
     </view>
-    <view wx:if="{{questionnaire.completedThisMonth}}" class="done">本月已完成问卷</view>
+    <view wx:if="{{questionnaire.completedThisMonth}}" class="done">{{questionnaire.hasSubmittedAnswers ? '本月已完成问卷 · 查看已提交答案' : '本月已完成其他问卷'}}</view>
     <view class="questions">
       <view wx:for="{{questions}}" wx:key="id" class="question">
         <view class="question-title">{{index+1}}. {{item.title}} <text wx:if="{{item.required}}">*</text></view>
@@ -21,16 +24,23 @@
           data-id="{{item.id}}"
           bindchange="change"
         >
-          <label wx:for="{{item.options}}" wx:key="*this"><radio color="#e96ba4" value="{{item}}"/>{{item}}</label>
+          <label wx:for="{{item.options}}" wx:for-item="option" wx:key="value" class="option-choice {{questionnaire.completedThisMonth && option.checked ? 'option-selected' : ''}}"><radio color="#e96ba4" value="{{option.value}}" checked="{{option.checked}}" disabled="{{questionnaire.completedThisMonth}}"/><text>{{option.value}}</text></label>
         </radio-group>
         <checkbox-group
-          wx:elif="{{item.question_type==='MULTIPLE'}}"
+          wx:if="{{item.question_type==='MULTIPLE'}}"
           data-id="{{item.id}}"
           bindchange="change"
         >
-          <label wx:for="{{item.options}}" wx:key="*this"><checkbox color="#e96ba4" value="{{item}}"/>{{item}}</label>
+          <label wx:for="{{item.options}}" wx:for-item="option" wx:key="value" class="option-choice {{questionnaire.completedThisMonth && option.checked ? 'option-selected' : ''}}"><checkbox color="#e96ba4" value="{{option.value}}" checked="{{option.checked}}" disabled="{{questionnaire.completedThisMonth}}"/><text>{{option.value}}</text></label>
         </checkbox-group>
-        <textarea wx:else data-id="{{item.id}}" bindinput="change" placeholder="请输入你的建议"/>
+        <block wx:if="{{item.showOther}}">
+          <view wx:if="{{questionnaire.completedThisMonth}}" class="other-answer saved-answer">{{answers[item.id].otherText || '未填写'}}</view>
+          <input wx:else class="other-answer" data-id="{{item.id}}" value="{{answers[item.id].otherText}}" bindinput="inputOther" placeholder="请填写其他内容" />
+        </block>
+        <block wx:if="{{item.question_type==='TEXT'}}">
+          <view wx:if="{{questionnaire.completedThisMonth}}" class="saved-answer">{{answers[item.id] || '未填写'}}</view>
+          <textarea wx:else data-id="{{item.id}}" bindinput="change" placeholder="请输入你的建议"/>
+        </block>
       </view>
     </view>
     <view wx:if="{{!questionnaire.completedThisMonth}}" class="submit-bar">

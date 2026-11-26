@@ -31,7 +31,7 @@ Page({
         if (status === 'PENDING_REVIEW')
             return { actionText: '已报名待审核', rewardText: '审核通过并签到后', actionDisabled: true };
         if (status === 'REJECTED')
-            return { actionText: '报名未通过', rewardText: '报名审核未通过', actionDisabled: true };
+        return { actionText: '报名失败', rewardText: '报名审核未通过', actionDisabled: false };
         if (status === 'REGISTERED') {
             const mode = (item && item.checkin_mode) || 'QR';
             return {
@@ -42,6 +42,10 @@ Page({
         }
         if (isActivityEnded(item))
             return { actionText: '已结束报名', rewardText: '活动已结束', actionDisabled: true };
+        const limit = Number((item === null || item === void 0 ? void 0 : item.participant_limit) || 0);
+        const approved = Number((item === null || item === void 0 ? void 0 : item.approved_registrations) || 0);
+        if (limit > 0 && approved >= limit)
+            return { actionText: '报名人数已满', rewardText: '报名人数已满', actionDisabled: true };
         return { actionText: '我要报名', rewardText: '立即报名', actionDisabled: false };
     },
     setActivity(item) {
@@ -60,6 +64,9 @@ Page({
         const item = this.data.item;
         if (!item || item.participation_status === 'CHECKED_IN' || this.data.actionDisabled || this.data.submitting)
             return;
+        if (item.participation_status === 'REJECTED') {
+            return wx.showModal({ title: '报名失败', content: item.reject_reason || '报名审核未通过', showCancel: false });
+        }
         if (item.participation_status === 'REGISTERED') {
             return this.qrCheckIn();
         }
@@ -181,10 +188,6 @@ Page({
 function isProfileComplete(user) {
     if (!user)
         return false;
-    if (typeof user.profileComplete === 'boolean')
-        return user.profileComplete;
-    if (typeof user.profile_complete === 'boolean')
-        return user.profile_complete;
     const values = [user.realName || user.real_name, user.gender, user.birthDate || user.birth_date, user.gradeYear || user.grade_year, user.graduationSchool || user.graduation_school, user.majorDirection || user.major_direction, user.city];
     return values.every((value) => value !== null && value !== undefined && String(value).trim() !== '');
 }

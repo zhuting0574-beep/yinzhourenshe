@@ -24,5 +24,6 @@
     </block>
   </view>
   <view wx:if="{{endedLoading}}" class="empty">加载往期活动中...</view>
+  <view wx:if="{{allLoaded && items.length}}" class="empty">已经展示所有活动</view>
   <navigator class="icp-footer icp-footer__link" url="/pages/icp/icp">浙ICP备2026084324号-1</navigator>
 </view>

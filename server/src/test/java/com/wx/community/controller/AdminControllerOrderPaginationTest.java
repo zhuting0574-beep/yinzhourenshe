@@ -6,7 +6,7 @@ import com.wx.community.service.HtmlSanitizer;
 import com.wx.community.service.PlatformService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 
 class AdminControllerOrderPaginationTest {
  @Test void paginatesOrdersWithPhoneAndProductFilters(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   PlatformService service=mock(PlatformService.class);
   List<Map<String,Object>> items=List.of(Map.of("id",21L,"order_no","ORDER-21"));
   when(db.queryForObject(anyString(),any(Object[].class),eq(Integer.class))).thenReturn(23);
@@ -44,12 +44,12 @@ class AdminControllerOrderPaginationTest {
   ArgumentCaptor<String> listSql=ArgumentCaptor.forClass(String.class);
   ArgumentCaptor<Object[]> listArgs=ArgumentCaptor.forClass(Object[].class);
   verify(db).queryForList(listSql.capture(),listArgs.capture());
-  assertTrue(listSql.getValue().contains("limit ? offset ?"));
+  assertTrue(listSql.getValue().contains("limit #{} offset #{}"));
   assertArrayEquals(new Object[]{"%138%","%138%","%咖啡%",10,10},listArgs.getValue());
  }
 
  @Test void normalizesInvalidOrderPageValues(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForObject(anyString(),any(Object[].class),eq(Integer.class))).thenReturn(0);
   when(db.queryForList(anyString(),any(Object[].class))).thenReturn(List.of());
 
@@ -59,7 +59,7 @@ class AdminControllerOrderPaginationTest {
   assertEquals(20,result.get("pageSize"));
  }
 
- private AdminController controller(JdbcTemplate db,PlatformService service){
+ private AdminController controller(MybatisDatabase db,PlatformService service){
   return new AdminController(db,service,mock(TokenService.class),mock(PasswordEncoder.class),new ObjectMapper(),new HtmlSanitizer());
  }
 }

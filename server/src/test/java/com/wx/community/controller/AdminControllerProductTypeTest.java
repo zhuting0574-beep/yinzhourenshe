@@ -6,11 +6,13 @@ import com.wx.community.security.TokenService;
 import com.wx.community.service.HtmlSanitizer;
 import com.wx.community.service.PlatformService;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
+import org.mockito.ArgumentCaptor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -19,16 +21,30 @@ import static org.mockito.Mockito.*;
 
 class AdminControllerProductTypeTest {
  @Test void listsExistingCouponCodesForProductEditing(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   List<Map<String,Object>> codes=List.of(Map.of("id",1L,"code_value","CODE-001","status","AVAILABLE"));
-  when(db.queryForObject("select count(*) from products where id=?",Integer.class,9L)).thenReturn(1);
+  when(db.queryForObject("select count(*) from products where id=#{}",Integer.class,9L)).thenReturn(1);
   when(db.queryForList(contains("from product_coupon_codes"),eq(9L))).thenReturn(codes);
 
   assertEquals(codes,controller(db).productCouponCodes(9L).data());
  }
 
+ @Test void acceptsZeroPointsCostForProducts(){
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  when(db.insert(startsWith("insert into products"),any(Object[].class))).thenReturn(12L);
+  when(db.queryForMap("select * from products where id=#{}",12L)).thenReturn(Map.of("id",12L,"points_cost",0));
+
+  Map<String,Object> body=new HashMap<>();
+  body.put("name","免费商品");body.put("coverUrl","/uploads/free.png");body.put("pointsCost",0);body.put("status","ON_SALE");
+  controller(db).product(body);
+
+  ArgumentCaptor<Object[]> values=ArgumentCaptor.forClass(Object[].class);
+  verify(db).insert(startsWith("insert into products"),values.capture());
+  assertEquals(0,((Number)values.getValue()[4]).intValue());
+ }
+
  @Test void acceptsPrintableBarcodeCouponCodes(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForMap(contains("from products"),eq(9L))).thenReturn(Map.of("product_type","BARCODE_COUPON"));
   when(db.queryForObject(contains("product_coupon_codes"),eq(Integer.class),eq(9L),eq("ABC-123456"))).thenReturn(0);
 
@@ -38,7 +54,7 @@ class AdminControllerProductTypeTest {
  }
 
  @Test void rejectsBarcodeValuesThatCannotBeRendered(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForMap(contains("from products"),eq(9L))).thenReturn(Map.of("product_type","BARCODE_COUPON"));
 
   BusinessException error=assertThrows(BusinessException.class,()->controller(db).addCouponCodes(9L,Map.of("codes",List.of("中文券码"))));
@@ -47,7 +63,40 @@ class AdminControllerProductTypeTest {
   verify(db,never()).update(startsWith("insert into product_coupon_codes"),any(Object[].class));
  }
 
- private AdminController controller(JdbcTemplate db){
+ @Test void rejectsDuplicateCouponCodesWithinOneSave(){
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  when(db.queryForMap(contains("from products"),eq(9L))).thenReturn(Map.of("product_type","COFFEE_COUPON"));
+  when(db.queryForObject(contains("product_coupon_codes"),eq(Integer.class),eq(9L),eq("CODE-001"))).thenReturn(0);
+
+  BusinessException error=assertThrows(BusinessException.class,()->controller(db).addCouponCodes(9L,Map.of("codes",List.of("CODE-001","code-001"))));
+
+  assertEquals("DUPLICATE_COUPON_CODE",error.code);
+  verify(db,never()).update(startsWith("insert into product_coupon_codes"),any(Object[].class));
+ }
+
+ @Test void deletesOnlyAvailableCouponCode(){
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  when(db.queryForObject("select count(*) from products where id=#{}",Integer.class,9L)).thenReturn(1);
+  when(db.queryForList(contains("where id=#{} and product_id=#{} for update"),eq(3L),eq(9L))).thenReturn(List.of(Map.of("id",3L,"status","AVAILABLE")));
+  when(db.update(contains("delete from product_coupon_codes"),eq(3L),eq(9L))).thenReturn(1);
+
+  Map<?,?> result=(Map<?,?>)controller(db).deleteCouponCode(9L,3L).data();
+  assertEquals(Boolean.TRUE,result.get("deleted"));
+  verify(db).update(contains("delete from product_coupon_codes"),eq(3L),eq(9L));
+ }
+
+ @Test void rejectsDeletingAssignedCouponCode(){
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  when(db.queryForObject("select count(*) from products where id=#{}",Integer.class,9L)).thenReturn(1);
+  when(db.queryForList(contains("where id=#{} and product_id=#{} for update"),eq(3L),eq(9L))).thenReturn(List.of(Map.of("id",3L,"status","ASSIGNED")));
+
+  BusinessException error=assertThrows(BusinessException.class,()->controller(db).deleteCouponCode(9L,3L));
+
+  assertEquals("COUPON_ASSIGNED",error.code);
+  verify(db,never()).update(contains("delete from product_coupon_codes"),any(Object[].class));
+ }
+
+ private AdminController controller(MybatisDatabase db){
   return new AdminController(db,mock(PlatformService.class),mock(TokenService.class),mock(PasswordEncoder.class),new ObjectMapper(),new HtmlSanitizer());
  }
 }

@@ -6,7 +6,7 @@ import com.wx.community.security.TokenService;
 import com.wx.community.service.HtmlSanitizer;
 import com.wx.community.service.PlatformService;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -19,8 +19,8 @@ import static org.mockito.Mockito.*;
 
 class AdminControllerActivityDeleteTest {
  @Test void deletesParticipationsAndActivityWhileUnlinkingBanners(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
-  when(db.queryForList(contains("from activities where id=? for update"),eq(8L))).thenReturn(List.of(Map.of("id",8L,"title","测试活动")));
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  when(db.queryForList(contains("from activities where id=#{} for update"),eq(8L))).thenReturn(List.of(Map.of("id",8L,"title","测试活动")));
   when(db.update(contains("set activity_id=null"),eq(8L))).thenReturn(2);
   when(db.update(startsWith("delete from activity_participations"),eq(8L))).thenReturn(3);
   when(db.update(startsWith("delete from activities"),eq(8L))).thenReturn(1);
@@ -40,7 +40,7 @@ class AdminControllerActivityDeleteTest {
  }
 
  @Test void missingActivityDoesNotDeleteRelatedData(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForList(anyString(),eq(99L))).thenReturn(List.of());
 
   BusinessException error=assertThrows(BusinessException.class,()->controller(db).deleteActivity(99L));
@@ -50,7 +50,7 @@ class AdminControllerActivityDeleteTest {
   verify(db,never()).update(anyString(),any(Object[].class));
  }
 
- private AdminController controller(JdbcTemplate db){
+ private AdminController controller(MybatisDatabase db){
   return new AdminController(db,mock(PlatformService.class),mock(TokenService.class),mock(PasswordEncoder.class),new ObjectMapper(),new HtmlSanitizer());
  }
 }

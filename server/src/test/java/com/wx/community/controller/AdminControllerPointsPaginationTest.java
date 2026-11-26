@@ -6,7 +6,7 @@ import com.wx.community.service.HtmlSanitizer;
 import com.wx.community.service.PlatformService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 
 class AdminControllerPointsPaginationTest {
  @Test void paginatesPointLogs(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   List<Map<String,Object>> items=List.of(Map.of("id",51L,"amount",100));
   when(db.queryForObject(anyString(),eq(Integer.class))).thenReturn(81);
   when(db.queryForList(anyString(),any(Object[].class))).thenReturn(items);
@@ -35,12 +35,12 @@ class AdminControllerPointsPaginationTest {
   ArgumentCaptor<String> sql=ArgumentCaptor.forClass(String.class);
   ArgumentCaptor<Object[]> args=ArgumentCaptor.forClass(Object[].class);
   verify(db).queryForList(sql.capture(),args.capture());
-  assertTrue(sql.getValue().contains("order by l.created_at desc,l.id desc limit ? offset ?"));
+  assertTrue(sql.getValue().contains("order by l.created_at desc,l.id desc limit #{} offset #{}"));
   assertArrayEquals(new Object[]{50,50},args.getValue());
  }
 
  @Test void normalizesInvalidPointPageValues(){
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForObject(anyString(),eq(Integer.class))).thenReturn(0);
   when(db.queryForList(anyString(),any(Object[].class))).thenReturn(List.of());
 
@@ -50,7 +50,7 @@ class AdminControllerPointsPaginationTest {
   assertEquals(20,result.get("pageSize"));
  }
 
- private AdminController controller(JdbcTemplate db){
+ private AdminController controller(MybatisDatabase db){
   return new AdminController(db,mock(PlatformService.class),mock(TokenService.class),mock(PasswordEncoder.class),new ObjectMapper(),new HtmlSanitizer());
  }
 }

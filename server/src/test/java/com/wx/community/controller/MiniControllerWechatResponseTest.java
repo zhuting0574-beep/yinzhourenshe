@@ -5,7 +5,7 @@ import com.wx.community.api.BusinessException;
 import com.wx.community.security.TokenService;
 import com.wx.community.service.PlatformService;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,7 +15,7 @@ class MiniControllerWechatResponseTest {
     private final MiniController controller = new MiniController(
             mock(PlatformService.class),
             mock(TokenService.class),
-            mock(JdbcTemplate.class),
+            mock(MybatisDatabase.class),
             new ObjectMapper(),
             false,
             "app-id",

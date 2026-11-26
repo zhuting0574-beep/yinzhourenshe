@@ -10,10 +10,10 @@
       <view>
         <view class="name">{{item.name}}</view>
         <view class="cost">兑换积分：<text class="strong">{{item.points_cost}}积分</text></view>
-        <text>{{item.stock>0?'可用库存 '+item.stock:(item.redeemed_stock>0?'已兑完':'暂无库存')}}</text>
+        <text>{{item.is_prelaunch?'即将开兑':(item.stock>0?'可用库存 '+item.stock:(item.redeemed_stock>0?'已兑完':'暂无库存'))}}</text>
       </view>
     </view>
-    <view class="notice">
+    <view wx:if="{{showPhysicalPickupInfo}}" class="notice">
       <view class="notice-title">温馨提示</view>
       <view class="notice-content">
         <rich-text nodes="{{pickupNotice}}" />
@@ -24,7 +24,7 @@
       <rich-text class="rich-content" nodes="{{item.description||'鄞领π定制好礼，数量有限，兑完即止。'}}">
       </rich-text>
     </view>
-    <view class="address" bindtap="navigate">
+    <view wx:if="{{showPhysicalPickupInfo}}" class="address" bindtap="navigate">
       <view>
         <text class="strong">商品领取地址</text>
         <text>宁波市鄞州区学府路1号</text>
@@ -37,7 +37,7 @@
       <text class="strong">{{item.points_cost}} <text class="small">积分</text></text>
       <text>兑换时扣除</text>
     </view>
-    <button bindtap="redeem" loading="{{submitting}}" disabled="{{item.stock<=0}}">{{item.stock>0?'我要兑换':(item.redeemed_stock>0?'已兑完':'暂无库存')}}</button>
+    <button bindtap="redeem" loading="{{submitting}}" disabled="{{item.is_prelaunch || item.stock<=0}}">{{item.is_prelaunch?countdownText:(item.stock>0?'我要兑换':(item.redeemed_stock>0?'已兑完':'暂无库存'))}}</button>
   </view>
   <navigator class="icp-footer icp-footer__link" url="/pages/icp/icp">浙ICP备2026084324号-1</navigator>
 </view>

@@ -9,6 +9,8 @@ function normalizeBanners(banners: any) {
       ...banner,
       imageUrl: banner.image_url || banner.imageUrl,
       activityId: banner.activity_id ?? banner.activityId ?? '',
+      questionnaireId: banner.questionnaire_id ?? banner.questionnaireId ?? '',
+      linkType: banner.link_type || banner.linkType || (banner.activity_id ? 'ACTIVITY' : 'NONE'),
     }))
 }
 
@@ -36,6 +38,7 @@ Page({
     questionnaire: null as any,
     loading: true,
     showSurvey: false,
+    dontShowSurveyAgain: false,
     userName: '',
   },
   onShow() {
@@ -85,15 +88,34 @@ Page({
     this.setData({ showAbout: false })
   },
   openBanner(e: WechatMiniprogram.TouchEvent) {
+    const type = e.currentTarget.dataset.linkType
     const activityId = e.currentTarget.dataset.activityId
-    if (!activityId) return
-    wx.navigateTo({ url: `/pages/activity-detail/activity-detail?id=${encodeURIComponent(activityId)}` })
+    const questionnaireId = e.currentTarget.dataset.questionnaireId
+    if (type === 'QUESTIONNAIRE' && questionnaireId) return wx.navigateTo({ url: `/pages/questionnaire/questionnaire?id=${encodeURIComponent(questionnaireId)}` })
+    if (type === 'ACTIVITY' && activityId) return wx.navigateTo({ url: `/pages/activity-detail/activity-detail?id=${encodeURIComponent(activityId)}` })
   },
-  closeSurvey() {
-    this.setData({ showSurvey: false })
+  toggleSurveyDismiss() {
+    this.setData({ dontShowSurveyAgain: !this.data.dontShowSurveyAgain })
   },
-  goSurvey() {
-    wx.navigateTo({ url: '/pages/questionnaire/questionnaire' })
+  async saveSurveyDismissal(q: any) {
+    if (!this.data.dontShowSurveyAgain || !q?.id) return true
+    try {
+      await request(`/mini/questionnaires/${q.id}/dismiss-popup`, { method: 'POST', silent: true })
+      return true
+    } catch (_error) {
+      wx.showToast({ title: '设置失败，请重试', icon: 'none' })
+      return false
+    }
+  },
+  async closeSurvey() {
+    const q: any = this.data.questionnaire
+    if (!(await this.saveSurveyDismissal(q))) return
+    this.setData({ showSurvey: false, dontShowSurveyAgain: false })
+  },
+  async goSurvey() {
+    const q: any = this.data.questionnaire
+    if (!(await this.saveSurveyDismissal(q))) return
+    wx.navigateTo({ url: q?.id ? `/pages/questionnaire/questionnaire?id=${q.id}` : '/pages/questionnaire/questionnaire' })
   },
   noop() {},
   onShareAppMessage() { return { title: '鄞领π', path: '/pages/home/home' } },

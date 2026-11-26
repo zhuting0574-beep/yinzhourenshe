@@ -16,8 +16,9 @@ spring:
     locations: classpath:db/migration
   servlet:
     multipart:
+      file-size-threshold: 1MB
       max-file-size: 30MB
-      max-request-size: 32MB
+      max-request-size: 1100MB
 mybatis:
   configuration:
     map-underscore-to-camel-case: true

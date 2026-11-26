@@ -4,7 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wx.community.api.BusinessException;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -22,7 +22,7 @@ import java.util.Map;
 @Service
 public class WechatActivityLinkService {
  private static final Logger log=LoggerFactory.getLogger(WechatActivityLinkService.class);
- private final JdbcTemplate db;
+ private final MybatisDatabase db;
  private final ObjectMapper json;
  private final String appId;
  private final String appSecret;
@@ -31,20 +31,23 @@ public class WechatActivityLinkService {
  private volatile String accessToken;
  private volatile Instant accessTokenExpiresAt=Instant.EPOCH;
 
- public WechatActivityLinkService(JdbcTemplate db,ObjectMapper json,@Value("${app.wechat.app-id:}")String appId,@Value("${app.wechat.app-secret:}")String appSecret,@Value("${app.wechat.env-version:release}")String envVersion,@Value("${app.public-base-url:https://www.yinlinpai.com}")String publicBaseUrl){
+ public WechatActivityLinkService(MybatisDatabase db,ObjectMapper json,@Value("${app.wechat.app-id:}")String appId,@Value("${app.wechat.app-secret:}")String appSecret,@Value("${app.wechat.env-version:release}")String envVersion,@Value("${app.public-base-url:https://www.yinlinpai.com}")String publicBaseUrl){
   this.db=db;this.json=json;this.appId=appId;this.appSecret=appSecret;this.envVersion=normalizeEnvVersion(envVersion);this.publicBaseUrl=publicBaseUrl.replaceAll("/+$","");
  }
 
  public String publicActivityUrl(Long activityId){
-  if(db.queryForObject("select count(*) from activities where id=?",Integer.class,activityId)==0)throw new BusinessException("NOT_FOUND","活动不存在");
+  if(db.queryForObject("select count(*) from activities where id=#{}",Integer.class,activityId)==0)throw new BusinessException("NOT_FOUND","活动不存在");
   return publicBaseUrl+"/api/mini/activities/"+activityId+"/open";
  }
 
  public String miniProgramUrl(Long activityId){
-  List<Map<String,Object>> rows=db.queryForList("select share_url,share_env_version from activities where id=?",activityId);
+  List<Map<String,Object>> rows=db.queryForList("select share_url,share_env_version from activities where id=#{}",activityId);
   if(rows.isEmpty())throw new BusinessException("NOT_FOUND","活动不存在");
-  String cached=text(rows.get(0).get("share_url"));
-  String cachedEnv=text(rows.get(0).get("share_env_version"));
+  // MyBatis may return a null map when all selected columns are NULL. That is
+  // a valid activity with no generated link yet, not an internal server error.
+  Map<String,Object> row=rows.get(0);
+  String cached=text(row==null?null:row.get("share_url"));
+  String cachedEnv=text(row==null?null:row.get("share_env_version"));
   if(cached!=null&&envVersion.equals(cachedEnv))return cached;
   if(appId.isBlank()||appSecret.isBlank())throw new BusinessException("WECHAT_NOT_CONFIGURED","微信小程序链接尚未配置");
   Map<String,Object> request=new LinkedHashMap<>();
@@ -55,7 +58,7 @@ public class WechatActivityLinkService {
   Map<String,Object> response=wechatPost("https://api.weixin.qq.com/wxa/generate_urllink?access_token="+url(accessToken()),request,"ACTIVITY_LINK_FAILED","活动链接生成失败");
   String generated=text(response.get("url_link"));
   if(generated==null)throw new BusinessException("ACTIVITY_LINK_FAILED","微信未返回活动链接");
-  db.update("update activities set share_url=?,share_url_created_at=?,share_env_version=? where id=?",generated,LocalDateTime.now(),envVersion,activityId);
+  db.update("update activities set share_url=#{},share_url_created_at=#{},share_env_version=#{} where id=#{}",generated,LocalDateTime.now(),envVersion,activityId);
   return generated;
  }
 

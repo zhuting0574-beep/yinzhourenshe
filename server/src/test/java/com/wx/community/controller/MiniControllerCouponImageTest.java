@@ -10,7 +10,7 @@ import com.wx.community.security.AuthUser;
 import com.wx.community.security.TokenService;
 import com.wx.community.service.PlatformService;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 
 import javax.imageio.ImageIO;
 import java.io.ByteArrayInputStream;
@@ -43,6 +43,6 @@ class MiniControllerCouponImageTest {
  }
 
  private MiniController controller(PlatformService service){
-  return new MiniController(service,mock(TokenService.class),mock(JdbcTemplate.class),new ObjectMapper(),false,"app-id","app-secret");
+  return new MiniController(service,mock(TokenService.class),mock(MybatisDatabase.class),new ObjectMapper(),false,"app-id","app-secret");
  }
 }
