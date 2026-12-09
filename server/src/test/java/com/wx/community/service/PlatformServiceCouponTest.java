@@ -3,6 +3,8 @@ package com.wx.community.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wx.community.api.BusinessException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import com.wx.community.data.MybatisDatabase;
 
 import java.sql.Timestamp;
@@ -17,6 +19,37 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class PlatformServiceCouponTest {
+ @ParameterizedTest
+ @CsvSource({
+  "DAILY,2026-12-08T23:59:59,2026-12-08T00:00:00",
+  "DAILY,2027-01-01T00:00:00,2027-01-01T00:00:00",
+  "WEEKLY,2027-01-03T23:59:59,2026-12-28T00:00:00",
+  "WEEKLY,2027-01-04T00:00:00,2027-01-04T00:00:00",
+  "MONTHLY,2028-02-29T23:59:59,2028-02-01T00:00:00",
+  "MONTHLY,2028-03-01T00:00:00,2028-03-01T00:00:00",
+  "QUARTERLY,2026-12-31T23:59:59,2026-10-01T00:00:00",
+  "QUARTERLY,2027-01-01T00:00:00,2027-01-01T00:00:00",
+  "QUARTERLY,2027-04-01T00:00:00,2027-04-01T00:00:00",
+  "YEARLY,2026-12-31T23:59:59,2026-01-01T00:00:00",
+  "YEARLY,2027-01-01T00:00:00,2027-01-01T00:00:00"
+ })
+ void claimPeriodsUseNaturalCalendarBoundaries(String period,String now,String expected){
+  PlatformService service=new PlatformService(mock(MybatisDatabase.class),new ObjectMapper(),"coupon-test-secret-long-enough");
+  assertEquals(LocalDateTime.parse(expected),service.claimPeriodStart(LocalDateTime.parse(now),period));
+ }
+
+ @Test void exchangeReadsCommittedClaimsAfterWaitingForLocks() throws Exception {
+  var transaction=PlatformService.class.getMethod("exchange",Long.class,Long.class,String.class).getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+  assertEquals(org.springframework.transaction.annotation.Isolation.READ_COMMITTED,transaction.isolation());
+  MybatisDatabase db=mock(MybatisDatabase.class);long uid=7L,pid=9L;
+  Map<String,Object> committed=Map.of("id",501L,"status","PICKED_UP");
+  when(db.queryForList(startsWith("select * from orders where user_id=#{} and idempotency_key=#{}"),any(Object[].class))).thenReturn(List.of(),List.of(committed));
+  when(db.queryForMap(startsWith("select * from products where id=#{}"),eq(pid))).thenReturn(Map.of("id",pid,"status","ON_SALE"));
+  when(db.queryForMap("select * from users where id=#{} for update",uid)).thenReturn(Map.of("id",uid));
+  assertEquals(committed,new PlatformService(db,new ObjectMapper(),"coupon-test-secret-long-enough").exchange(uid,pid,"same-request"));
+  verify(db,never()).insert(anyString(),any(Object[].class));
+ }
+
  @Test void couponExchangeAllocatesOneCodeAndCreatesPickedUpOrder(){
   MybatisDatabase db=mock(MybatisDatabase.class);long uid=7L,pid=9L;
   when(db.queryForList(startsWith("select * from orders where user_id=#{} and idempotency_key=#{}"),any(Object[].class))).thenReturn(List.of());
@@ -37,6 +70,37 @@ class PlatformServiceCouponTest {
   assertEquals("METRO-001",order.get("coupon_code_snapshot"));
   verify(db).update(startsWith("update product_coupon_codes set status='ASSIGNED'"),eq(501L),eq(uid),any(LocalDateTime.class),eq(33L));
   verify(db,never()).update(startsWith("update products set stock=stock-1"),any(Object[].class));
+ }
+
+ @Test void enforcesDailyCouponClaimLimitUsingTheCurrentPeriodStart(){
+  MybatisDatabase db=mock(MybatisDatabase.class);long uid=7L,pid=9L;
+  when(db.queryForList(startsWith("select * from orders where user_id=#{} and idempotency_key=#{}"),any(Object[].class))).thenReturn(List.of());
+  when(db.queryForMap(startsWith("select * from products where id=#{} and status in"),eq(pid))).thenReturn(Map.of("id",pid,"name","二维码券","product_type","METRO_COUPON","points_cost",20,"per_user_limit",2,"claim_period","DAILY","status","ON_SALE"));
+  when(db.queryForMap("select * from users where id=#{} for update",uid)).thenReturn(Map.of("id",uid,"points",100,"phone","13800000000"));
+  when(db.queryForObject(contains("created_at>=#{}"),eq(Integer.class),eq(uid),eq(pid),any(LocalDateTime.class))).thenReturn(2);
+  PlatformService service=new PlatformService(db,new ObjectMapper(),"coupon-test-secret-long-enough");
+
+  BusinessException error=assertThrows(BusinessException.class,()->service.exchange(uid,pid,"daily-limit-request"));
+
+  assertEquals("CLAIM_LIMIT_REACHED",error.code);
+  verify(db).queryForObject(contains("created_at>=#{}"),eq(Integer.class),eq(uid),eq(pid),any(LocalDateTime.class));
+  verify(db,never()).queryForList(startsWith("select * from product_coupon_codes"),any(Object[].class));
+  verify(db,never()).insert(anyString(),any(Object[].class));
+ }
+
+ @Test void zeroCouponClaimLimitSkipsLimitChecks(){
+  MybatisDatabase db=mock(MybatisDatabase.class);long uid=7L,pid=9L;
+  when(db.queryForList(startsWith("select * from orders where user_id=#{} and idempotency_key=#{}"),any(Object[].class))).thenReturn(List.of());
+  when(db.queryForMap(startsWith("select * from products where id=#{} and status in"),eq(pid))).thenReturn(Map.of("id",pid,"name","兑换券","product_type","COFFEE_COUPON","points_cost",20,"per_user_limit",0,"claim_period","MONTHLY","status","ON_SALE"));
+  when(db.queryForMap("select * from users where id=#{} for update",uid)).thenReturn(Map.of("id",uid,"points",100,"phone","13800000000"));
+  when(db.queryForList(startsWith("select * from product_coupon_codes"),any(Object[].class))).thenReturn(List.of());
+  PlatformService service=new PlatformService(db,new ObjectMapper(),"coupon-test-secret-long-enough");
+
+  BusinessException error=assertThrows(BusinessException.class,()->service.exchange(uid,pid,"unlimited-request"));
+
+  assertEquals("OUT_OF_STOCK",error.code);
+  verify(db,never()).queryForObject(contains("from orders where user_id=#{} and product_id=#{}"),eq(Integer.class),any(Object[].class));
+  verify(db,never()).queryForObject(contains("created_at>=#{}"),eq(Integer.class),any(Object[].class));
  }
 
  @Test void allocatedCouponOrderCannotBeCanceledOrReopened(){

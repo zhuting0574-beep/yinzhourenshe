@@ -21,7 +21,7 @@ import java.time.format.DateTimeFormatter;
  public List<Map<String,Object>> products(){activateScheduledProducts();LocalDateTime now=LocalDateTime.now(zone);List<Map<String,Object>> rows=db.queryForList(productSelect()+" where p.status in ('ON_SALE','SCHEDULED') and (p.status='ON_SALE' or p.publish_at>now()) order by p.sort_order asc,p.id desc");List<Map<String,Object>> result=new ArrayList<>();for(Map<String,Object> row:rows)result.add(productView(row,now));return result;}
  public Map<String,Object> productPage(int page){activateScheduledProducts();int p=Math.max(1,page),size=10;LocalDateTime now=LocalDateTime.now(zone);String where=" where p.status in ('ON_SALE','SCHEDULED') and (p.status='ON_SALE' or p.publish_at>now())";long total=Optional.ofNullable(db.queryForObject("select count(*) from products p"+where,Long.class)).orElse(0L);List<Map<String,Object>> rows=db.queryForList(productSelect()+where+" order by p.sort_order asc,p.id desc limit #{} offset #{}",size,(p-1)*size);List<Map<String,Object>> items=new ArrayList<>();for(Map<String,Object> row:rows)items.add(productView(row,now));Map<String,Object> out=new LinkedHashMap<>();out.put("items",items);out.put("total",total);out.put("page",p);out.put("pageSize",size);out.put("hasMore",p*size<total);return out;}
  public Map<String,Object> product(Long id){activateScheduledProducts();LocalDateTime now=LocalDateTime.now(zone);return productView(one(productSelect()+" where p.id=#{} and p.status in ('ON_SALE','SCHEDULED') and (p.status='ON_SALE' or p.publish_at>now())",id),now);}
- private String productSelect(){return "select p.id,p.name,p.product_type,p.cover_url,p.description,p.points_cost,p.status,p.publish_mode,p.publish_at,p.per_user_limit,p.sort_order,p.created_at,p.updated_at,case when p.product_type='PHYSICAL' then p.stock else (select count(*) from product_coupon_codes c where c.product_id=p.id and c.status='AVAILABLE') end available_stock,case when p.product_type='PHYSICAL' then p.stock else (select count(*) from product_coupon_codes c where c.product_id=p.id and c.status='AVAILABLE') end stock,case when p.product_type='PHYSICAL' then p.locked_stock else 0 end locked_stock,case when p.product_type='PHYSICAL' then p.redeemed_stock else (select count(*) from product_coupon_codes c where c.product_id=p.id and c.status='ASSIGNED') end redeemed_stock from products p";}
+ private String productSelect(){return "select p.id,p.name,p.product_type,p.cover_url,p.description,p.points_cost,p.status,p.publish_mode,p.publish_at,p.per_user_limit,p.claim_period,p.sort_order,p.created_at,p.updated_at,case when p.product_type='PHYSICAL' then p.stock else (select count(*) from product_coupon_codes c where c.product_id=p.id and c.status='AVAILABLE') end available_stock,case when p.product_type='PHYSICAL' then p.stock else (select count(*) from product_coupon_codes c where c.product_id=p.id and c.status='AVAILABLE') end stock,case when p.product_type='PHYSICAL' then p.locked_stock else 0 end locked_stock,case when p.product_type='PHYSICAL' then p.redeemed_stock else (select count(*) from product_coupon_codes c where c.product_id=p.id and c.status='ASSIGNED') end redeemed_stock from products p";}
  private Map<String,Object> productView(Map<String,Object> source,LocalDateTime now){Map<String,Object> result=new LinkedHashMap<>(source);boolean prelaunch="SCHEDULED".equals(String.valueOf(source.get("status")))&&source.get("publish_at")!=null&&toDateTime(source.get("publish_at")).isAfter(now);result.put("is_prelaunch",prelaunch);result.put("server_time",now);return result;}
  public Map<String,Object> profile(Long uid){
   expireUser(uid);
@@ -137,44 +137,23 @@ import java.time.format.DateTimeFormatter;
  @Transactional public Map<String,Object> dailyCheckIn(Long uid){LocalDate date=LocalDate.now(zone);int points=rewardPoints("REWARD_DAILY_CHECKIN",10);db.update("insert into daily_checkins(user_id,check_date,points) values(#{},#{},#{})",uid,date,points);award(uid,points,"DAILY_CHECKIN","CHECKIN",date.toString(),"checkin:"+uid+":"+date,"每日签到获得"+points+"积分",null);return checkinSummary(uid,date.getYear(),date.getMonthValue());}
  public Map<String,Object> checkinSummary(Long uid,int year,int month){YearMonth ym=YearMonth.of(year,month);List<Map<String,Object>> days=db.queryForList("select check_date,points,created_at from daily_checkins where user_id=#{} and check_date between #{} and #{} order by check_date",uid,ym.atDay(1),ym.atEndOfMonth());return Map.of("year",year,"month",month,"days",days,"count",days.size(),"todayChecked",days.stream().anyMatch(x->LocalDate.now(zone).equals(toDate(x.get("check_date")))));}
  public Map<String,Object> activeQuestionnaire(Long uid){
-  return currentQuestionnaire(uid,true);
+  List<Map<String,Object>> rows=db.queryForList("select q.* from questionnaires q where q.id=(select selected.id from questionnaires selected where selected.status='PUBLISHED' and now() between selected.start_time and selected.end_time order by selected.pinned desc,selected.start_time desc,selected.id desc limit 1) and not exists (select 1 from questionnaire_responses r where r.user_id=#{} and r.questionnaire_id=q.id) and not exists (select 1 from questionnaire_popup_dismissals d where d.user_id=#{} and d.questionnaire_id=q.id)",uid,uid);
+  return rows.isEmpty()?null:questionnaireResult(rows.get(0),null);
  }
  public Map<String,Object> availableQuestionnaire(Long uid){
-  Map<String,Object> response=monthlyQuestionnaireResponse(uid);
-  if(response!=null){
-   Map<String,Object> submitted=first("select q.* from questionnaires q where q.id=#{}",response.get("questionnaire_id"));
-   if(submitted!=null)return questionnaireResult(submitted,response);
-  }
   Map<String,Object> active=first("select q.* from questionnaires q where q.status='PUBLISHED' and now() between q.start_time and q.end_time order by q.pinned desc,q.start_time desc,q.id desc limit 1");
-  return active==null?null:questionnaireResult(active,response);
- }
- private Map<String,Object> currentQuestionnaire(Long uid,boolean excludePopupDismissals){
-  String ym=YearMonth.now(zone).toString();
-  // A response is unique per user and calendar month, so exclude every questionnaire
-  // once the user has answered any questionnaire in the current month.  Ordering by
-  // pinned first lets an effective pinned questionnaire win; expired pinned rows are
-  // filtered before ordering and therefore naturally fall back to the newest regular one.
-  String dismissalFilter=excludePopupDismissals?" and not exists (select 1 from questionnaire_popup_dismissals d where d.user_id=#{} and d.questionnaire_id=q.id)":"";
-  List<Map<String,Object>> rows=excludePopupDismissals
-      ?db.queryForList("select q.* from questionnaires q where q.status='PUBLISHED' and now() between q.start_time and q.end_time and not exists (select 1 from questionnaire_responses r where r.user_id=#{} and r.response_month=#{})"+dismissalFilter+" order by q.pinned desc,q.start_time desc,q.id desc limit 1",uid,ym,uid)
-      :db.queryForList("select q.* from questionnaires q where q.status='PUBLISHED' and now() between q.start_time and q.end_time and not exists (select 1 from questionnaire_responses r where r.user_id=#{} and r.response_month=#{}) order by q.pinned desc,q.start_time desc,q.id desc limit 1",uid,ym);
-  if(rows.isEmpty())return null;
-  return questionnaireResult(rows.get(0),null);
+  if(active==null)return null;
+  return questionnaireResult(active,questionnaireResponse(uid,active.get("id")));
  }
  public Map<String,Object> questionnaire(Long uid,Long qid){
-  Map<String,Object> response=monthlyQuestionnaireResponse(uid);
-  Map<String,Object> row=isResponseFor(response,qid)
+  Map<String,Object> response=questionnaireResponse(uid,qid);
+  Map<String,Object> row=response!=null
       ?one("select q.* from questionnaires q where q.id=#{}",qid)
       :one("select q.* from questionnaires q where q.id=#{} and q.status='PUBLISHED' and now() between q.start_time and q.end_time",qid);
   return questionnaireResult(row,response);
  }
- private Map<String,Object> monthlyQuestionnaireResponse(Long uid){
-  return first("select questionnaire_id,answers_json from questionnaire_responses where user_id=#{} and response_month=#{}",
-      uid,YearMonth.now(zone).toString());
- }
- private boolean isResponseFor(Map<String,Object> response,Object questionnaireId){
-  return response!=null && response.get("questionnaire_id") instanceof Number submittedId
-      && questionnaireId instanceof Number id && submittedId.longValue()==id.longValue();
+ private Map<String,Object> questionnaireResponse(Long uid,Object questionnaireId){
+  return first("select questionnaire_id,answers_json from questionnaire_responses where user_id=#{} and questionnaire_id=#{} order by submitted_at desc,id desc limit 1",uid,questionnaireId);
  }
  private Map<String,Object> questionnaireResult(Map<String,Object> source,Map<String,Object> response){
   Map<String,Object> q=new LinkedHashMap<>(source);
@@ -182,7 +161,8 @@ import java.time.format.DateTimeFormatter;
   String explicit=textOrNull(q.get("popup_image_url"));
   q.put("effective_image_url",explicit==null?firstContentImage("DEFAULT_QUESTIONNAIRE_IMAGE"):explicit);
   q.put("completedThisMonth",response!=null);
-  Map<String,Object> answers=isResponseFor(response,id)?readSubmittedAnswers(response.get("answers_json")):null;
+  q.put("completed",response!=null);
+  Map<String,Object> answers=response==null?null:readSubmittedAnswers(response.get("answers_json"));
   if(answers==null){
    q.put("questions",db.queryForList("select * from questionnaire_questions where questionnaire_id=#{} and deleted_at is null order by sort_order,id",id));
   }else{
@@ -203,23 +183,41 @@ import java.time.format.DateTimeFormatter;
   }
  }
  @Transactional public void dismissQuestionnairePopup(Long uid,Long qid){one("select id from questionnaires where id=#{}",qid);db.update("insert into questionnaire_popup_dismissals(user_id,questionnaire_id,dismissed_at) values(#{},#{},#{}) on duplicate key update dismissed_at=values(dismissed_at)",uid,qid,LocalDateTime.now(zone));}
- @Transactional public Map<String,Object> submitQuestionnaire(Long uid,Long qid,Object answers){Map<String,Object>q=one("select * from questionnaires where id=#{} and status='PUBLISHED' and now() between start_time and end_time",qid);validateAnswers(qid,answers);int rewardPoints=q.get("reward_points") instanceof Number n?n.intValue():100;String ym=YearMonth.now(zone).toString();String encoded=write(answers);db.update("insert into questionnaire_responses(questionnaire_id,user_id,response_month,answers_json,reward_points,submitted_at) values(#{},#{},#{},#{},#{},#{})",qid,uid,ym,encoded,rewardPoints,LocalDateTime.now(zone));award(uid,rewardPoints,"QUESTIONNAIRE","QUESTIONNAIRE",String.valueOf(qid),"questionnaire:"+uid+":"+ym,"完成“"+q.get("name")+"”获得"+rewardPoints+"积分",null);Map<String,Object> result=new LinkedHashMap<>(profile(uid));result.put("questionnaireRewardPoints",rewardPoints);return result;}
+ @Transactional public Map<String,Object> submitQuestionnaire(Long uid,Long qid,Object answers){Map<String,Object>q=one("select * from questionnaires where id=#{} and status='PUBLISHED' and now() between start_time and end_time",qid);one("select id from users where id=#{} for update",uid);if(first("select id from questionnaire_responses where questionnaire_id=#{} and user_id=#{} limit 1",qid,uid)!=null)throw new BusinessException("QUESTIONNAIRE_ALREADY_SUBMITTED","该调查问卷已经填写过");validateAnswers(qid,answers);int rewardPoints=q.get("reward_points") instanceof Number n?n.intValue():100;String ym=YearMonth.now(zone).toString();String encoded=write(answers);db.update("insert into questionnaire_responses(questionnaire_id,user_id,response_month,answers_json,reward_points,submitted_at) values(#{},#{},#{},#{},#{},#{})",qid,uid,ym,encoded,rewardPoints,LocalDateTime.now(zone));award(uid,rewardPoints,"QUESTIONNAIRE","QUESTIONNAIRE",String.valueOf(qid),"questionnaire:"+uid+":"+qid,"完成“"+q.get("name")+"”获得"+rewardPoints+"积分",null);Map<String,Object> result=new LinkedHashMap<>(profile(uid));result.put("questionnaireRewardPoints",rewardPoints);return result;}
 
- @Transactional public Map<String,Object> exchange(Long uid,Long pid,String requestId){
+ @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED) public Map<String,Object> exchange(Long uid,Long pid,String requestId){
   Map<String,Object> existing=first("select * from orders where user_id=#{} and idempotency_key=#{}",uid,requestId);if(existing!=null)return existing;
   activateScheduledProducts();Map<String,Object> p=one("select * from products where id=#{} and status in ('ON_SALE','SCHEDULED') for update",pid);if("SCHEDULED".equals(String.valueOf(p.get("status")))){Integer notStarted=db.queryForObject("select case when publish_at is null or publish_at>now() then 1 else 0 end from products where id=#{}",Integer.class,pid);if(!Integer.valueOf(0).equals(notStarted))throw new BusinessException("PRODUCT_NOT_STARTED","商品尚未到开兑时间");}Map<String,Object> u=one("select * from users where id=#{} for update",uid);
+  // Recheck after the locks: another request may have committed while this request waited.
+  existing=first("select * from orders where user_id=#{} and idempotency_key=#{}",uid,requestId);if(existing!=null)return existing;
   int cost=((Number)p.get("points_cost")).intValue();if(((Number)u.get("points")).intValue()<cost)throw new BusinessException("INSUFFICIENT_POINTS","积分不足");
-  String type=String.valueOf(p.getOrDefault("product_type","PHYSICAL"));Map<String,Object> coupon=null;
+  String type=String.valueOf(p.getOrDefault("product_type","PHYSICAL"));Map<String,Object> coupon=null;LocalDateTime now=LocalDateTime.now(zone);
   if("PHYSICAL".equals(type)){if(db.update("update products set stock=stock-1,locked_stock=locked_stock+1 where id=#{} and stock>0",pid)!=1)throw new BusinessException("OUT_OF_STOCK","商品已兑完");}
   else{
    int limit=p.get("per_user_limit") instanceof Number n?n.intValue():1;
-   if(count("select count(*) from orders where user_id=#{} and product_id=#{} and status<>'CANCELED'",uid,pid)>=limit)throw new BusinessException("CLAIM_LIMIT_REACHED","已达到该商品每人领取上限");
+   String period=String.valueOf(p.getOrDefault("claim_period","LIFETIME")).toUpperCase(Locale.ROOT);
+   if(limit>0&&claimCount(uid,pid,period,now)>=limit)throw new BusinessException("CLAIM_LIMIT_REACHED","已达到该商品当前周期的领取上限");
    coupon=first("select * from product_coupon_codes where product_id=#{} and status='AVAILABLE' order by id limit 1 for update",pid);if(coupon==null)throw new BusinessException("OUT_OF_STOCK","券码已领完");
   }
-  String no="YL"+System.currentTimeMillis()+UUID.randomUUID().toString().substring(0,6);LocalDateTime now=LocalDateTime.now(zone);Map<String,Object> selectedCoupon=coupon;
+  String no="YL"+System.currentTimeMillis()+UUID.randomUUID().toString().substring(0,6);Map<String,Object> selectedCoupon=coupon;
   Long oid=db.insert("insert into orders(order_no,user_id,product_id,product_type,coupon_code_id,coupon_code_snapshot,points,status,expire_at,idempotency_key,product_name,product_cover_url,phone_snapshot,picked_at) values(#{},#{},#{},#{},#{},#{},#{},#{},#{},#{},#{},#{},#{},#{})",no,uid,pid,type,selectedCoupon==null?null:((Number)selectedCoupon.get("id")).longValue(),selectedCoupon==null?null:String.valueOf(selectedCoupon.get("code_value")),cost,selectedCoupon==null?"PENDING":"PICKED_UP",selectedCoupon==null?now.plusDays(30):null,requestId,String.valueOf(p.get("name")),p.get("cover_url"),u.get("phone"),selectedCoupon==null?null:now);
   if(coupon!=null&&db.update("update product_coupon_codes set status='ASSIGNED',order_id=#{},user_id=#{},assigned_at=#{} where id=#{} and status='AVAILABLE'",oid,uid,now,coupon.get("id"))!=1)throw new BusinessException("OUT_OF_STOCK","券码已被领取");
   spend(uid,cost,oid,"order:"+oid,"兑换“"+p.get("name")+"”扣除积分");return one("select * from orders where id=#{}",oid);
+ }
+ private int claimCount(Long uid,Long pid,String period,LocalDateTime now){
+  if("LIFETIME".equals(period))return count("select count(*) from orders where user_id=#{} and product_id=#{} and status<>'CANCELED'",uid,pid);
+  LocalDateTime start=claimPeriodStart(now,period);
+  return count("select count(*) from orders where user_id=#{} and product_id=#{} and status<>'CANCELED' and created_at>=#{}",uid,pid,start);
+ }
+ LocalDateTime claimPeriodStart(LocalDateTime now,String period){
+  return switch(period){
+   case "DAILY" -> now.toLocalDate().atStartOfDay();
+   case "WEEKLY" -> now.toLocalDate().with(DayOfWeek.MONDAY).atStartOfDay();
+   case "MONTHLY" -> now.withDayOfMonth(1).toLocalDate().atStartOfDay();
+   case "QUARTERLY" -> now.withMonth(((now.getMonthValue()-1)/3)*3+1).withDayOfMonth(1).toLocalDate().atStartOfDay();
+   case "YEARLY" -> now.withDayOfYear(1).toLocalDate().atStartOfDay();
+   default -> throw new BusinessException("INVALID_CLAIM_PERIOD","每人限领周期配置无效");
+  };
  }
  @Transactional public Map<String,Object> finishOrder(Long oid,Long adminId){if(db.update("update orders set status='PICKED_UP',picked_at=#{},operator_admin_id=#{} where id=#{} and status='PENDING'",LocalDateTime.now(zone),adminId,oid)!=1)throw new BusinessException("ORDER_FINAL","订单已处理");db.update("update products p join orders o on o.product_id=p.id set p.locked_stock=p.locked_stock-1,p.redeemed_stock=p.redeemed_stock+1 where o.id=#{} and p.locked_stock>0",oid);return one("select * from orders where id=#{}",oid);}
  @Transactional public Map<String,Object> finishOrders(Collection<Long> orderIds,Long adminId){

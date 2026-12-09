@@ -6,6 +6,8 @@ import com.wx.community.security.TokenService;
 import com.wx.community.service.HtmlSanitizer;
 import com.wx.community.service.PlatformService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import com.wx.community.data.MybatisDatabase;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -20,6 +22,35 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class AdminControllerProductTypeTest {
+ @ParameterizedTest
+ @ValueSource(strings={"METRO_COUPON","COFFEE_COUPON","BARCODE_COUPON"})
+ void acceptsUnlimitedCouponClaimsAndSelectedPeriod(String type){
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  when(db.insert(startsWith("insert into products"),any(Object[].class))).thenReturn(12L);
+  when(db.queryForMap("select * from products where id=#{}",12L)).thenReturn(Map.of("id",12L));
+  Map<String,Object> body=new HashMap<>(Map.of("name","限领测试","coverUrl","/uploads/test.png","pointsCost",0,"productType",type,"perUserLimit",0,"claimPeriod","QUARTERLY"));
+  controller(db).product(body);
+  ArgumentCaptor<Object[]> values=ArgumentCaptor.forClass(Object[].class);
+  verify(db).insert(startsWith("insert into products"),values.capture());
+  assertEquals(0,values.getValue()[9]);assertEquals("QUARTERLY",values.getValue()[10]);
+ }
+
+ @ParameterizedTest
+ @ValueSource(strings={"-1","1.5","abc"})
+ void rejectsInvalidCouponClaimLimits(String limit){
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  Map<String,Object> body=new HashMap<>(Map.of("pointsCost",0,"productType","METRO_COUPON","perUserLimit",limit,"claimPeriod","DAILY"));
+  assertThrows(BusinessException.class,()->controller(db).product(body));
+  verify(db,never()).insert(anyString(),any(Object[].class));
+ }
+
+ @Test void rejectsUnknownClaimPeriods(){
+  MybatisDatabase db=mock(MybatisDatabase.class);
+  Map<String,Object> body=new HashMap<>(Map.of("pointsCost",0,"productType","METRO_COUPON","perUserLimit",1,"claimPeriod","HOURLY"));
+  assertEquals("INVALID_CLAIM_PERIOD",assertThrows(BusinessException.class,()->controller(db).product(body)).code);
+  verify(db,never()).insert(anyString(),any(Object[].class));
+ }
+
  @Test void listsExistingCouponCodesForProductEditing(){
   MybatisDatabase db=mock(MybatisDatabase.class);
   List<Map<String,Object>> codes=List.of(Map.of("id",1L,"code_value","CODE-001","status","AVAILABLE"));

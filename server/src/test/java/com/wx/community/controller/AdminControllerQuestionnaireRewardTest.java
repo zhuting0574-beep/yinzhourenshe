@@ -49,6 +49,21 @@ class AdminControllerQuestionnaireRewardTest {
   }
  }
 
+ @Test void rejectsQuestionnaireWithoutRequiredTimes(){
+  Map<String,Object> body=questionnaireBody();
+  body.remove("startTime");
+  BusinessException error=assertThrows(BusinessException.class,()->controller(mock(MybatisDatabase.class)).questionnaire(body));
+  assertEquals("INVALID_QUESTIONNAIRE_TIME",error.code);
+ }
+
+ @Test void rejectsQuestionnaireWithReversedTimes(){
+  Map<String,Object> body=questionnaireBody();
+  body.put("startTime","2026-12-02 00:00:00");
+  body.put("endTime","2026-12-01 00:00:00");
+  BusinessException error=assertThrows(BusinessException.class,()->controller(mock(MybatisDatabase.class)).questionnaire(body));
+  assertEquals("INVALID_QUESTIONNAIRE_TIME",error.code);
+ }
+
  private MybatisDatabase questionnaireDb(int currentReward){
   MybatisDatabase db=mock(MybatisDatabase.class);
   Map<String,Object> current=new LinkedHashMap<>();

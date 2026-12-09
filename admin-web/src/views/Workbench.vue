@@ -41,6 +41,10 @@ const productFormRules = {
   name: [{ validator: (_rule: any, value: unknown, callback: (error?: Error) => void) => String(value || '').trim() ? callback() : callback(new Error('请输入商品名称')), trigger: ['blur', 'change'] }],
   coverUrl: [{ validator: (_rule: any, value: unknown, callback: (error?: Error) => void) => String(value || '').trim() ? callback() : callback(new Error('请上传商品图片')), trigger: ['blur', 'change'] }]
 }
+const questionnaireFormRules = {
+  startTime: [{ validator: (_rule: any, value: unknown, callback: (error?: Error) => void) => String(value || '').trim() ? callback() : callback(new Error('请选择问卷开始时间')), trigger: ['blur', 'change'] }],
+  endTime: [{ validator: (_rule: any, value: unknown, callback: (error?: Error) => void) => String(value || '').trim() ? callback() : callback(new Error('请选择问卷结束时间')), trigger: ['blur', 'change'] }]
+}
 const editing = reactive<any>({})
 const search = ref('')
 const qr = ref('')
@@ -220,7 +224,7 @@ function beginProductCreate(productType: string) {
   resetEditing()
   localStorage.removeItem(qrTaskStorageKey('new'))
   activeQrTaskKey.value = `new-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-  Object.assign(editing, { productType, status: 'ON_SALE', stock: 0, pointsCost: 0, sortOrder: 0, publishMode: 'IMMEDIATE', publishAt: '', perUserLimit: 1, existingCouponCodes: [], couponCodes: [], description: '<p><br></p>' })
+  Object.assign(editing, { productType, status: 'ON_SALE', stock: 0, pointsCost: 0, sortOrder: 0, publishMode: 'IMMEDIATE', publishAt: '', perUserLimit: 1, claimPeriod: productType === 'PHYSICAL' ? 'LIFETIME' : 'DAILY', existingCouponCodes: [], couponCodes: [], description: '<p><br></p>' })
   dialogMode.value = 'create'
   dialog.value = true
   stopQrTaskPolling()
@@ -244,7 +248,7 @@ async function edit(row: any) {
     popupImageUrl: source.popup_image_url, popupTitle: source.popup_title, headerTitle: source.header_title,
     pinned: !!source.pinned, reviewRequired: !!source.review_required, participantLimit: source.participant_limit ?? 0,
     rewardPoints: source.reward_points ?? source.rewardPoints ?? 100,
-    productType: source.product_type || 'PHYSICAL', sortOrder: source.sort_order ?? 0, publishMode: source.publish_mode || 'IMMEDIATE', publishAt: normalizeDateTime(source.publish_at), perUserLimit: source.per_user_limit || 1, existingCouponCodes, couponCodes: [],
+    productType: source.product_type || 'PHYSICAL', sortOrder: source.sort_order ?? 0, publishMode: source.publish_mode || 'IMMEDIATE', publishAt: normalizeDateTime(source.publish_at), perUserLimit: source.per_user_limit ?? 1, claimPeriod: source.claim_period || 'LIFETIME', existingCouponCodes, couponCodes: [],
     activityId: source.activity_id ?? source.activityId, questionnaireId: source.questionnaire_id ?? source.questionnaireId, linkType: source.link_type || (source.activity_id ? 'ACTIVITY' : 'NONE'), checkinMode: source.checkin_mode || 'QR', checkinRadiusM: source.checkin_radius_m || 200,
     description: ['activities', 'products'].includes(props.module) ? normalizeRichText(source.description) : source.description
   })
@@ -292,10 +296,12 @@ async function save() {
       if (qrTask.value?.status === 'PROCESSING') throw new Error('二维码正在识别，请等待处理完成')
       body.pointsCost = Number(body.pointsCost)
       body.sortOrder = Number(body.sortOrder ?? 0)
-      body.perUserLimit = Number(body.perUserLimit || 1)
+      body.perUserLimit = Number(body.perUserLimit ?? 1)
       body.stock = Number(body.stock || 0)
       if (!Number.isInteger(body.pointsCost) || body.pointsCost < 0) throw new Error('所需积分必须为0或正整数')
       if (!Number.isInteger(body.sortOrder) || body.sortOrder < 0) throw new Error('商品排序必须为非负整数')
+      if (!Number.isInteger(body.perUserLimit) || body.perUserLimit < 0) throw new Error('每人限领数量必须为0或正整数')
+      if (body.productType !== 'PHYSICAL' && !['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY', 'LIFETIME'].includes(body.claimPeriod)) throw new Error('请选择有效的限领周期')
       if (body.publishMode === 'SCHEDULED' && body.status !== 'OFFLINE' && !body.publishAt) throw new Error('请选择定时上线时间')
       if (body.productType !== 'PHYSICAL') {
         body.couponCodes = validateCouponCodesBeforeSave()
@@ -308,6 +314,9 @@ async function save() {
       body.content = String(body.rewardPoints)
     }
     if (props.module === 'questionnaires') {
+      if (!String(body.startTime || '').trim()) throw new Error('请选择问卷开始时间')
+      if (!String(body.endTime || '').trim()) throw new Error('请选择问卷结束时间')
+      if (normalizeDateTime(body.startTime) > normalizeDateTime(body.endTime)) throw new Error('问卷结束时间不能早于开始时间')
       body.rewardPoints = Number(body.rewardPoints)
       if (!Number.isInteger(body.rewardPoints) || body.rewardPoints < 1 || body.rewardPoints > 100000) throw new Error('问卷奖励积分请输入1-100000的整数')
     }
@@ -803,7 +812,7 @@ onBeforeUnmount(() => { closeDialog(); window.removeEventListener('resize', resi
 
   <el-dialog v-model="dialog" class="workbench-dialog" destroy-on-close :title="dialogMode === 'qr' ? '活动签到二维码' : dialogMode === 'activityQr' ? '活动二维码' : (dialogMode === 'create' ? '新增' : '编辑') + title" :width="!['qr','activityQr'].includes(dialogMode) && ['activities','products'].includes(module) ? '900px' : '680px'" @closed="closeDialog">
     <div v-if="['qr','activityQr'].includes(dialogMode)" class="qr-panel"><div class="qr-image-wrap"><img :src="qrImageUrl" /></div><el-button type="primary" @click="saveActivityQrImage">保存图片</el-button><code>{{ qr }}</code><p>{{ dialogMode === 'qr' ? '该二维码长期有效，仅用于当前活动现场签到。' : '扫码打开活动详情；支持微信及其他可扫描二维码的 App。' }}</p></div>
-    <el-form v-else ref="editFormRef" :model="editing" :rules="module === 'products' ? productFormRules : undefined" label-width="110px">
+    <el-form v-else ref="editFormRef" :model="editing" :rules="module === 'products' ? productFormRules : module === 'questionnaires' ? questionnaireFormRules : undefined" label-width="110px">
       <template v-if="module === 'activities'">
         <el-form-item label="标题"><el-input v-model="editing.title" /></el-form-item>
         <el-form-item label="活动分值"><el-input-number v-model="editing.points" :min="1" :precision="0" /></el-form-item>
@@ -844,7 +853,8 @@ onBeforeUnmount(() => { closeDialog(); window.removeEventListener('resize', resi
         <el-form-item label="名称" prop="name"><el-input v-model="editing.name" /></el-form-item><el-form-item label="图片" prop="coverUrl"><el-input v-model="editing.coverUrl" /><el-upload class="inline-upload" action="/api/admin/uploads" :headers="uploadHeaders" :show-file-list="false" :disabled="uploading" :http-request="uploadImage" :on-success="uploadSuccess" :on-error="imageUploadError"><el-button :loading="uploading" :disabled="uploading">上传图片</el-button></el-upload><span class="upload-size-tip">建议尺寸：600 × 600 px（接近方形，主体居中）</span></el-form-item>
         <el-form-item label="所需积分"><el-input-number v-model="editing.pointsCost" :min="0" :precision="0" /></el-form-item><el-form-item label="排序"><el-input-number v-model="editing.sortOrder" :min="0" :precision="0" /></el-form-item><el-form-item v-if="dialogMode === 'create' && editing.productType === 'PHYSICAL'" label="初始库存"><el-input-number v-model="editing.stock" :min="0" /></el-form-item>
         <el-form-item v-if="editing.productType !== 'PHYSICAL'" :label="['METRO_COUPON', 'BARCODE_COUPON'].includes(editing.productType) ? '秘钥' : '兑换码'"><div class="coupon-editor"><div class="coupon-actions"><el-button @click="addCouponCode">+ 新增一条</el-button><el-button @click="chooseImport('coupon')">Excel 导入</el-button><el-button link type="primary" @click="downloadFile('/api/admin/products/coupon-codes/template', '券码导入模板.xlsx')">下载模板</el-button><el-button v-if="editing.productType === 'METRO_COUPON'" type="primary" plain :loading="qrTaskLoading" :disabled="qrTaskLoading" @click="chooseQrImages">上传二维码</el-button></div><div v-if="couponRows.length" class="coupon-existing"><div class="coupon-section-title">券码列表（{{ couponRows.length }}）</div><el-table :data="couponRows" row-key="id" size="small" max-height="260" border><el-table-column label="券码内容" min-width="260" show-overflow-tooltip><template #default="{ row }"><el-input v-if="row.pending" v-model="editing.couponCodes[row.pendingIndex]" :maxlength="editing.productType === 'BARCODE_COUPON' ? 80 : 500" :placeholder="['METRO_COUPON', 'BARCODE_COUPON'].includes(editing.productType) ? '请输入秘钥' : '请输入兑换码'" /><span v-else>{{ row.code_value }}</span></template></el-table-column><el-table-column label="领取状态" width="100"><template #default="{ row }"><el-tag :type="row.pending ? 'warning' : row.status === 'ASSIGNED' ? 'info' : 'success'" size="small">{{ row.pending ? '未入库' : row.status === 'ASSIGNED' ? '已领取' : '未领取' }}</el-tag></template></el-table-column><el-table-column label="操作" width="80" align="center"><template #default="{ row }"><el-button v-if="row.pending" link type="danger" @click="removeCouponCode(row.pendingIndex)">删除</el-button><el-button v-else link type="danger" :disabled="row.status === 'ASSIGNED'" @click="deleteCouponCode(row)">删除</el-button></template></el-table-column></el-table></div><div v-if="editing.productType === 'METRO_COUPON' && qrTask" class="qr-task"><div class="qr-task__summary"><span>任务 {{ qrTask.taskId || '' }} · {{ qrTask.status === 'PROCESSING' ? '处理中' : qrTask.status === 'COMPLETED' ? '已完成' : qrTask.status === 'PARTIAL_FAILED' ? '部分失败' : '处理失败' }}</span><span>成功 {{ qrTask.success_count || 0 }} / 失败 {{ qrTask.failed_count || 0 }} / 共 {{ qrTask.total_count || 0 }}</span></div><el-table :data="qrTask.items || []" size="small" max-height="200" border><el-table-column prop="original_name" label="图片" min-width="150" show-overflow-tooltip /><el-table-column label="状态" width="92"><template #default="{ row }"><el-tag size="small" :type="row.status === 'SUCCESS' ? 'success' : row.status === 'FAILED' ? 'danger' : 'warning'">{{ row.status === 'SUCCESS' ? '成功' : row.status === 'FAILED' ? '失败' : '处理中' }}</el-tag></template></el-table-column><el-table-column prop="code_value" label="识别券码" min-width="180" show-overflow-tooltip /><el-table-column prop="error_message" label="失败原因" min-width="150" show-overflow-tooltip /></el-table></div><div v-if="editing.productType === 'BARCODE_COUPON'" class="field-tip">条形码秘钥支持 1–80 位字母、数字及常用符号。</div><el-empty v-if="!couponRows.length" description="暂未添加券码" :image-size="52" /></div></el-form-item>
-        <el-form-item v-if="editing.productType !== 'PHYSICAL'" label="每人限领"><el-input-number v-model="editing.perUserLimit" :min="1" :precision="0" /><span class="unit">张</span></el-form-item>
+        <el-form-item v-if="editing.productType !== 'PHYSICAL'" label="每人限领"><el-input-number v-model="editing.perUserLimit" :min="0" :precision="0" /><span class="unit">张（0为不限）</span></el-form-item>
+        <el-form-item v-if="editing.productType !== 'PHYSICAL'" label="限领周期"><el-select v-model="editing.claimPeriod" class="full-control"><el-option label="每日" value="DAILY" /><el-option label="每周" value="WEEKLY" /><el-option label="每月" value="MONTHLY" /><el-option label="每季度" value="QUARTERLY" /><el-option label="每年" value="YEARLY" /><el-option label="终身（历史规则）" value="LIFETIME" /></el-select></el-form-item>
         <el-form-item label="上线类型"><el-radio-group v-model="editing.publishMode"><el-radio-button label="IMMEDIATE">实时上线</el-radio-button><el-radio-button label="SCHEDULED">定时上线</el-radio-button></el-radio-group></el-form-item>
         <el-form-item v-if="editing.publishMode === 'SCHEDULED' && editing.status !== 'OFFLINE'" label="上线时间"><el-date-picker v-model="editing.publishAt" type="datetime" format="YYYY-MM-DD HH:mm:ss" value-format="YYYY-MM-DD HH:mm:ss" /></el-form-item>
         <el-form-item label="状态"><el-select v-model="editing.status"><el-option label="上架" value="ON_SALE" /><el-option v-if="editing.status === 'SCHEDULED'" label="待上线" value="SCHEDULED" /><el-option label="下架" value="OFFLINE" /></el-select></el-form-item><el-form-item label="说明"><RichTextEditor v-model="editing.description" /></el-form-item>
