@@ -226,3 +226,9 @@
   font-size: 20rpx;
   margin-left: 8rpx;
 }
+.survey-dismiss {
+  color: #fff;
+}
+.survey-image-modal .survey-dismiss {
+  margin-top: 28rpx;
+}

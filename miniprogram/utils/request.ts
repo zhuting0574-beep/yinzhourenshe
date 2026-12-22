@@ -1,17 +1,6 @@
 const app = getApp<IAppOption>()
 type ApiResult<T> = { success: boolean; data: T; message: string; code: string }
 type RequestOptions = Wechat.RequestOption & { silent?: boolean; errorTitle?: string }
-function normalizeDateTimes(value: any): any {
-  if (typeof value === 'string')
-    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) ? value.replace('T', ' ') : value
-  if (Array.isArray(value)) return value.map(normalizeDateTimes)
-  if (value && typeof value === 'object')
-    return Object.keys(value).reduce((result, key) => {
-      result[key] = normalizeDateTimes(value[key])
-      return result
-    }, {} as any)
-  return value
-}
 function clearAuth() {
   app.globalData.token = ''
   app.globalData.user = null
@@ -32,7 +21,7 @@ export function request<T>(url: string, options: RequestOptions = {}) {
       success: (r) => {
         const body = r.data as ApiResult<T>
         if (r.statusCode >= 200 && r.statusCode < 300 && body.success)
-          resolve(normalizeDateTimes(body.data))
+          resolve(body.data)
         else {
           if (r.statusCode === 401 || r.statusCode === 403 || body.code === 'LOGIN_REQUIRED' || (body.code === 'NOT_FOUND' && ['/mini/home', '/mini/profile'].includes(url))) clearAuth()
           if (errorTitle) console.warn(`${url} failed`, r.statusCode, body)
@@ -94,6 +83,15 @@ export function scanActivity() {
               })
               return
             }
+            const sharedQuestionnaireId = questionnaireIdFromShareLink(token)
+            if (sharedQuestionnaireId) {
+              wx.navigateTo({
+                url: `/pages/questionnaire/questionnaire?id=${encodeURIComponent(sharedQuestionnaireId)}`,
+                success: () => resolve({ questionnaireId: sharedQuestionnaireId, navigated: true }),
+                fail: reject,
+              })
+              return
+            }
             request<any>('/mini/activities/verify', { method: 'POST', data: { token } })
               .then((verified) => {
                 if (!verified.requiresLocation) return verified
@@ -136,7 +134,11 @@ export function scanActivity() {
   )
 }
 function activityIdFromShareLink(value: string) {
-  const match = String(value || '').match(/^https:\/\/(?:www\.)?yinlinpai\.com\/api\/mini\/activities\/(\d+)\/open(?:[?#].*)?$/i)
+  const match = String(value || '').match(/^https:\/\/(?:www\.)?yinlinpai\.com\/(?:test-api\/)?api\/mini\/activities\/(\d+)\/open(?:[?#].*)?$/i)
+  return match ? match[1] : ''
+}
+function questionnaireIdFromShareLink(value: string) {
+  const match = String(value || '').match(/^https:\/\/(?:www\.)?yinlinpai\.com\/(?:test-api\/)?api\/mini\/questionnaires\/(\d+)\/open(?:[?#].*)?$/i)
   return match ? match[1] : ''
 }
 export function bindPhone(code: string) {

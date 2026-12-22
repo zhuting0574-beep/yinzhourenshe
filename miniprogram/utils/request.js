@@ -1,15 +1,4 @@
 const app = getApp()
-function normalizeDateTimes(value) {
-  if (typeof value === 'string')
-    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) ? value.replace('T', ' ') : value
-  if (Array.isArray(value)) return value.map(normalizeDateTimes)
-  if (value && typeof value === 'object')
-    return Object.keys(value).reduce((result, key) => {
-      result[key] = normalizeDateTimes(value[key])
-      return result
-    }, {})
-  return value
-}
 function clearAuth() {
   app.globalData.token = ''
   app.globalData.user = null
@@ -30,7 +19,7 @@ function request(url, options = {}) {
       success: (r) => {
         const body = r.data || {}
         if (r.statusCode >= 200 && r.statusCode < 300 && body.success)
-          resolve(normalizeDateTimes(body.data))
+          resolve(body.data)
         else {
           if (r.statusCode === 401 || r.statusCode === 403 || body.code === 'LOGIN_REQUIRED' || (body.code === 'NOT_FOUND' && ['/mini/home', '/mini/profile'].includes(url))) clearAuth()
           if (errorTitle) console.warn(`${url} failed`, r.statusCode, body)
@@ -92,6 +81,15 @@ function scanActivity() {
               })
               return
             }
+            const sharedQuestionnaireId = questionnaireIdFromShareLink(token)
+            if (sharedQuestionnaireId) {
+              wx.navigateTo({
+                url: `/pages/questionnaire/questionnaire?id=${encodeURIComponent(sharedQuestionnaireId)}`,
+                success: () => resolve({ questionnaireId: sharedQuestionnaireId, navigated: true }),
+                fail: reject,
+              })
+              return
+            }
             request('/mini/activities/verify', { method: 'POST', data: { token } })
               .then((verified) => {
                 if (!verified.requiresLocation) return verified
@@ -110,7 +108,11 @@ function scanActivity() {
   )
 }
 function activityIdFromShareLink(value) {
-  const match = String(value || '').match(/^https:\/\/(?:www\.)?yinlinpai\.com\/api\/mini\/activities\/(\d+)\/open(?:[?#].*)?$/i)
+  const match = String(value || '').match(/^https:\/\/(?:www\.)?yinlinpai\.com\/(?:test-api\/)?api\/mini\/activities\/(\d+)\/open(?:[?#].*)?$/i)
+  return match ? match[1] : ''
+}
+function questionnaireIdFromShareLink(value) {
+  const match = String(value || '').match(/^https:\/\/(?:www\.)?yinlinpai\.com\/(?:test-api\/)?api\/mini\/questionnaires\/(\d+)\/open(?:[?#].*)?$/i)
   return match ? match[1] : ''
 }
 function bindPhone(code) {

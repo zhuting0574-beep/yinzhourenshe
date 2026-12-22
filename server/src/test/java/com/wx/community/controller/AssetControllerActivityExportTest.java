@@ -2,11 +2,12 @@ package com.wx.community.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wx.community.service.ImageCompressionService;
+import com.wx.community.service.LabeledQrImageRenderer;
 import com.wx.community.service.PlatformService;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.wx.community.data.MybatisDatabase;
 
 import java.io.ByteArrayInputStream;
 import java.nio.file.Path;
@@ -21,13 +22,13 @@ class AssetControllerActivityExportTest {
  @TempDir Path tempDir;
 
  @Test void participantExportIncludesCheckInColumnWithChineseValues()throws Exception{
-  JdbcTemplate db=mock(JdbcTemplate.class);
+  MybatisDatabase db=mock(MybatisDatabase.class);
   when(db.queryForMap(anyString(),eq(4L))).thenReturn(Map.of("title","测试活动"));
   when(db.queryForList(contains("case when p.status='CHECKED_IN'"),eq(4L))).thenReturn(List.of(
    Map.of("real_name","张三","checked_in","是"),
    Map.of("real_name","李四","checked_in","否")
   ));
-  AssetController controller=new AssetController(tempDir.toString(),"http://localhost",db,mock(PlatformService.class),mock(ImageCompressionService.class),new ObjectMapper());
+  AssetController controller=new AssetController(tempDir.toString(),"http://localhost",db,mock(PlatformService.class),mock(ImageCompressionService.class),new LabeledQrImageRenderer(),new ObjectMapper());
 
   byte[] bytes=controller.exportActivityParticipants(4L).getBody();
   try(XSSFWorkbook book=new XSSFWorkbook(new ByteArrayInputStream(bytes))){
