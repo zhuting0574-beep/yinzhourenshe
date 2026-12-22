@@ -319,6 +319,14 @@ async function save() {
       if (normalizeDateTime(body.startTime) > normalizeDateTime(body.endTime)) throw new Error('问卷结束时间不能早于开始时间')
       body.rewardPoints = Number(body.rewardPoints)
       if (!Number.isInteger(body.rewardPoints) || body.rewardPoints < 1 || body.rewardPoints > 100000) throw new Error('问卷奖励积分请输入1-100000的整数')
+      // 仅在提交时清理文本题的隐藏选项，切回选择题时仍可继续编辑原选项。
+      if (Array.isArray(body.questions)) {
+        body.questions = body.questions.map(({ id, questionType, title, required, options, allowOther }) => ({
+          id, questionType, title, required,
+          options: questionType === 'TEXT' ? [] : options,
+          allowOther: questionType === 'TEXT' ? false : allowOther
+        }))
+      }
     }
     if (dialogMode.value === 'create') await api.post(`/admin/${props.module}`, body)
     else await api.put(`/admin/${props.module}/${editing.id}`, body)
